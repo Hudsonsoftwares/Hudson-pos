@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'POS Delivery Connector',
-    'version': '20.0.1.0.0',
+    'version': '20.0.1.0.1',
     'category': 'Point of Sale',
     'summary': 'Standalone Food Delivery Connector for Point of Sale (Swiggy, Zomato, UrbanPiper, Uber Eats)',
     'description': """

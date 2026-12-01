@@ -55,7 +55,12 @@ POS_CORE_MODULES = ('point_of_sale',)
 SUITES = [
     ('company_setup', 'demo_company_setup_suite', 'load_company_setup_suite_demo_data',
      (), ('product.template', 'product.template/l10n_in_hsn_code', 'data_recycle.model', 'payment.provider',
-          'pos.config', 'account.journal')),
+          'pos.config', 'account.journal',
+          # company values required by Settings (filled for the sister companies by _complete_company_setup)
+          'res.company/resource_calendar_id', 'res.company/internal_project_id', 'res.company/nomenclature_id',
+          'res.company/attendance_barcode_source', 'res.company/account_check_printing_layout',
+          'res.company/partnership_label', 'res.company/picking_policy',
+          'res.company/point_of_sale_ticket_portal_url_display_mode', 'res.company/sms_provider')),
     ('pos_core', 'demo_data_loader', 'load_pos_core_demo_data',
      (POS_CORE,), ('module:pos_restaurant', 'module:pos_loyalty', 'module:loyalty', 'module:pos_sale',
                    'module:product_expiry', 'product.combo', 'pos.preset')),

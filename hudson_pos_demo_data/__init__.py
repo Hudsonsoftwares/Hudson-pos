@@ -14,7 +14,21 @@ def _post_init_hook(env):
     Resetting the auto-load state makes ``hudson.pos.demo.autoloader._register_hook`` load the
     demo data of every installed app once all modules are loaded; apps installed later are
     picked up automatically by the same hook.
+
+    The demo companies (Company 2 / Company 3) and the users' access to them are created right
+    here, before the apps installed in the same run hook into company creation: created later
+    from the background job, company creation can fail on a database with POS / Accounting
+    (it then touches the very scheduled action that is running). The background step stays as
+    an idempotent fallback.
     """
+    import logging
+    from .models.demo_guard import protect_existing
+    from .models.demo_company_setup_suite import _multi_company
+    try:
+        with env.cr.savepoint(), protect_existing(env):
+            _multi_company(env)
+    except Exception:  # noqa: BLE001 - demo data must never block the install
+        logging.getLogger(__name__).exception("Hudson POS demo: multi-company setup at install failed")
     reset_state(env)
 
 

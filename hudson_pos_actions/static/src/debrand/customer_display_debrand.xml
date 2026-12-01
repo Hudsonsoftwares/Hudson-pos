@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <!-- Idle screen: the POS logo in the middle instead of the Odoo logo. -->
+    <t t-name="hudson_pos_actions.CustomerDisplay" t-inherit="point_of_sale.CustomerDisplay" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('pos-logo')]" position="attributes">
+            <attribute name="t-attf-style">--navbar-logo: url('{{ this.configLogoSrc }}')</attribute>
+        </xpath>
+    </t>
+
+    <!-- Footer after payment: no "Powered by Odoo". -->
+    <t t-name="hudson_pos_actions.CustomerDisplayFooter" t-inherit="point_of_sale.CustomerDisplayFooter" t-inherit-mode="extension">
+        <xpath expr="//div" position="replace">
+            <div class="d-none"/>
+        </xpath>
+    </t>
+</templates>

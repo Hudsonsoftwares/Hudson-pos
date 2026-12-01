@@ -24,6 +24,7 @@ patch(PosStore.prototype, {
             entries: [],
             clockOffset: 0, // server time - terminal time, in ms
             busy: {}, // entry id -> true while a host action is in flight
+            splitOrderUuids: new Set(), // orders of split groups still at their tables
         };
         this._waitlistReloadDebounced = debounce(() => this.loadWaitlist(), 250);
         for (const event of WAITLIST_EVENTS) {
@@ -57,6 +58,7 @@ patch(PosStore.prototype, {
         }
         this.waitlist.entries = queue.entries || [];
         this.waitlist.enabled = Boolean(queue.enabled);
+        this.waitlist.splitOrderUuids = new Set(queue.split_order_uuids || []);
         if (queue.server_time) {
             this.waitlist.clockOffset = parseServerDatetime(queue.server_time) - Date.now();
         }
@@ -155,6 +157,135 @@ patch(PosStore.prototype, {
         } finally {
             delete this.waitlist.busy[entry.id];
         }
+    },
+
+    /**
+     * Seat a party willing to share across several tables (split group). ``parts`` is
+     * ``[{table_id, guests}]``, the first part being the main table. The server re-checks every
+     * part under locks; on refusal the result carries fresh availability to pick again.
+     */
+    async seatWaitlistSplit(entry, parts) {
+        this.waitlist.busy[entry.id] = true;
+        try {
+            const result = await this.data.call(WAITLIST_MODEL, "pos_seat_guest_split", [
+                this.config.id,
+                entry.id,
+                entry.state,
+                parts.map((p) => ({ table_id: p.table_id, guests: p.guests })),
+            ]);
+            this._applyWaitlistQueue(result.queue);
+            this.notification.add(result.message, { type: result.ok ? "success" : "warning" });
+            return result;
+        } finally {
+            delete this.waitlist.busy[entry.id];
+        }
+    },
+
+    /** True when ``order`` belongs to a split group still at its tables. */
+    isWaitlistSplitOrder(order) {
+        return Boolean(order?.uuid && this.waitlist?.splitOrderUuids?.has(order.uuid));
+    },
+
+    /**
+     * The local order of one part of a split group: the part's own order (by the uuid issued at
+     * seating), created on its table when this terminal does not have it yet. Never another
+     * party's order on that table.
+     */
+    async _waitlistPartOrder(part, partnerId) {
+        let order = this.models["pos.order"].getBy("uuid", part.order_uuid);
+        if (order) {
+            return order;
+        }
+        let table = this.models["restaurant.table"]?.get(part.table_id);
+        if (!table) {
+            return null;
+        }
+        if (table.parent_id) {
+            table = table.getParent();
+        }
+        order = this.addNewOrder({ table_id: table, uuid: part.order_uuid });
+        order.setCustomerCount(part.guests);
+        order.uiState.guestSetted = true;
+        order.uiState.booked = true;
+        const partner = await this.getWaitlistPartner(partnerId);
+        if (partner) {
+            order.setPartner(partner);
+        }
+        return order;
+    },
+
+    /**
+     * After seating a split group: one own order per part, on its table, with the part's guest
+     * count and the waitlist customer, sent to the server at once (so every terminal, the
+     * waitlist and the kitchen know them). With ``open``, the main part's order is opened.
+     */
+    async openWaitlistSplit(result, entry, open = true) {
+        const created = [];
+        for (const part of result.split_parts || []) {
+            const order = await this._waitlistPartOrder(part, entry.partner_id);
+            if (order) {
+                created.push(order);
+            }
+        }
+        if (created.length) {
+            try {
+                await this.syncAllOrders({ orders: created, force: true });
+            } catch (error) {
+                // Offline: the orders stay on this terminal and sync later (tables stay held).
+                console.warn("Waitlist: could not sync the split group's orders", error);
+            }
+        }
+        if (open && created.length) {
+            await this.openWaitlistGroupOrder(created[0]);
+        }
+    },
+
+    /** Open one order of a split group (its own table, never the other party's order there). */
+    async openWaitlistGroupOrder(order) {
+        const table = order.table_id;
+        if (table) {
+            await this.setTable(table, order.uuid);
+        }
+        this.setOrder(order);
+        this.navigate("ProductScreen", { orderUuid: order.uuid });
+    },
+
+    /** The split group of ``order`` (server): only this group's parts, never other guests'. */
+    async loadWaitlistSplitGroup(order) {
+        return await this.data.call(WAITLIST_MODEL, "get_split_group", [this.config.id, order.uuid]);
+    },
+
+    /**
+     * Merge orders of the same split group into ``destOrder`` with the standard POS merge
+     * (``mergeOrders``: lines, kitchen tickets and guest counts move, the merged orders are
+     * closed). Only uuids of this group are accepted: the other guests sharing those tables
+     * keep their own orders untouched.
+     */
+    async mergeWaitlistGroupOrders(destOrder, group, sourceUuids) {
+        const allowed = new Set(group.parts.map((p) => p.order_uuid));
+        const uuids = sourceUuids.filter((u) => allowed.has(u) && u !== destOrder.uuid);
+        if (!uuids.length) {
+            return 0;
+        }
+        if (uuids.some((u) => !this.models["pos.order"].getBy("uuid", u))) {
+            // Orders opened on another terminal: load the open orders from the server first.
+            await this.getServerOrders();
+        }
+        let merged = 0;
+        for (const uuid of uuids) {
+            const source = this.models["pos.order"].getBy("uuid", uuid);
+            if (!source || source.finalized || source.uuid === destOrder.uuid) {
+                continue;
+            }
+            await this.mergeOrders(source, destOrder);
+            merged++;
+        }
+        if (merged) {
+            this.addPendingOrder([destOrder.id]);
+            await this.syncAllOrders({ orders: [destOrder] });
+        }
+        await this.loadWaitlist();
+        return merged;
     },
 
     /**

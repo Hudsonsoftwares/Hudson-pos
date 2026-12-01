@@ -370,6 +370,10 @@
                     .wl-seated-alert .fa { font-size: 1.8rem; animation: wl-ring 1.2s ease-in-out infinite; }
                     .wl-seated-alert b { font-size: 1.25rem; }
                     .wl-seated-alert span { font-size: 0.92rem; font-weight: 600; }
+                    .wl-seated-alert .wl-seated-seats {
+                        margin-top: 6px; padding: 6px 12px; border-radius: 10px;
+                        background: rgba(24, 18, 14, 0.12); text-align: center; line-height: 1.35;
+                    }
                     @keyframes wl-ring {
                         0%, 60%, 100% { transform: rotate(0); }
                         10%, 30%, 50% { transform: rotate(-14deg); }
@@ -682,8 +686,8 @@
                         }
                         var number = lib.parsePhoneNumberFromString(v, country);
                         if (!number || !number.isValid()) { return PHONE_INVALID; }
-                        if (number.country === 'IN' &amp;&amp; !/^[789][0-9]{9}$/.test(String(number.nationalNumber))) {
-                            return 'Please enter a valid 10-digit Indian mobile number starting with 7, 8 or 9.';
+                        if (number.country === 'IN' &amp;&amp; !/^[6-9][0-9]{9}$/.test(String(number.nationalNumber))) {
+                            return 'Please enter a valid 10-digit Indian mobile number starting with 6, 7, 8 or 9.';
                         }
                         return '';
                     }
@@ -800,8 +804,9 @@
                 <div id="wl_seated_alert" class="wl-seated-alert" role="alert" t-att-hidden="None if state == 'seated' and not status['completed'] else 'hidden'">
                     <i class="fa fa-bell" aria-hidden="true"/>
                     <b>Your table is ready!</b>
-                    <span id="wl_seated_table" t-att-hidden="None if status['table'] else 'hidden'">Please go to Table <t t-out="status['table'] or ''"/>.</span>
+                    <span id="wl_seated_table" t-att-hidden="None if status['table'] else 'hidden'"><t t-out="status['go_to_label']"/></span>
                     <span id="wl_seated_host" t-att-hidden="'hidden' if status['table'] else None">Please come to the host stand.</span>
+                    <span id="wl_seated_seats" class="wl-seated-seats" t-att-hidden="None if status['seats_label'] else 'hidden'"><t t-out="status['seats_label']"/></span>
                 </div>
                 <p id="wl_msg_seated" class="wl-message" style="margin:18px 0 0;" t-att-hidden="None if state == 'seated' and not status['completed'] else 'hidden'">Enjoy your meal!</p>
                 <p id="wl_msg_completed" class="wl-message" style="margin:18px 0 0;" t-att-hidden="None if status['completed'] else 'hidden'">
@@ -825,6 +830,7 @@
                     <div class="wl-detail" t-if="status['tags'] or status['note']"><dt>Notes</dt><dd style="white-space:pre-line;"><t t-out="', '.join(status['tags'] + ([status['note']] if status['note'] else []))"/></dd></div>
                     <div class="wl-detail"><dt>Status</dt><dd id="wl_detail_state"><t t-out="status['state_label']"/></dd></div>
                     <div class="wl-detail" id="wl_detail_table_row" t-att-hidden="None if status['table'] else 'hidden'"><dt>Table</dt><dd id="wl_detail_table"><t t-out="status['table'] or ''"/></dd></div>
+                    <div class="wl-detail" id="wl_detail_seats_row" t-att-hidden="None if status['seats_detail'] else 'hidden'"><dt>Seats</dt><dd id="wl_detail_seats"><t t-out="status['seats_detail']"/></dd></div>
                 </dl>
 
                 <!-- Sound / vibration preference: saved on this phone (survives refresh and reopening).
@@ -970,13 +976,17 @@
                         var atTable = state === 'seated' &amp;&amp; !s.completed;
                         $('wl_stats').hidden = state !== 'waiting';
                         $('wl_seated_alert').hidden = !atTable;
-                        $('wl_seated_table').textContent = 'Please go to Table ' + (s.table || '') + '.';
+                        $('wl_seated_table').textContent = s.go_to_label || '';
                         $('wl_seated_table').hidden = !s.table;
                         $('wl_seated_host').hidden = !!s.table;
                         $('wl_msg_seated').hidden = !atTable;
                         $('wl_msg_completed').hidden = !s.completed;
                         $('wl_detail_table').textContent = s.table || '';
                         $('wl_detail_table_row').hidden = !s.table;
+                        $('wl_seated_seats').textContent = s.seats_label || '';
+                        $('wl_seated_seats').hidden = !s.seats_label;
+                        $('wl_detail_seats').textContent = s.seats_detail || '';
+                        $('wl_detail_seats_row').hidden = !s.seats_detail;
                         $('wl_msg_closed').hidden = !CLOSED[state];
                         if ($('wl_join_again')) { $('wl_join_again').hidden = !!s.active; }
                         $('wl_alerts').hidden = !s.active;
@@ -1021,6 +1031,7 @@
                         $('wl_msg_seated').hidden = true;
                         $('wl_msg_completed').hidden = true;
                         $('wl_detail_table_row').hidden = true;
+                        $('wl_detail_seats_row').hidden = true;
                         $('wl_msg_closed').hidden = false;
                         if ($('wl_join_again')) { $('wl_join_again').hidden = false; }
                         $('wl_alerts').hidden = true;

@@ -427,9 +427,10 @@
         </script>
     </t>
 
-    <t t-call="website.layout" pageName.f="contactus" head="head">
+    <t t-call="website.layout">
+        <t t-set="pageName" t-value="'contactus'"/>
         <t t-set="contactus_form_values" t-value="{
-            'email_to': res_company.email,
+            'email_to': (res_company.email if res_company else (website.company_id.email if website and website.company_id else '')),
             'name': request.params.get('name', ''),
             'phone': request.params.get('phone', ''),
             'email_from': request.params.get('email_from', ''),
@@ -442,7 +443,7 @@
 
             <!-- ===================== NAVBAR "PRE ORDER FOOD" BUTTON ===================== -->
             <section class="ay-preorder-src o_colored_level" data-name="Navbar Pre Order Button">
-                <a href="/pos-self/1?access_token=27a496086d6b42e4" class="ay-preorder-btn"><i class="fa fa-cutlery"/> Pre Order Food</a>
+                <a href="/pos-self/" class="ay-preorder-btn"><i class="fa fa-cutlery"/> Pre Order Food</a>
             </section>
 
             <!-- ===================== HERO ===================== -->
@@ -743,7 +744,7 @@
                             <div class="ay-faq-item">
                                 <i class="fa fa-shopping-bag ay-q-icon"/>
                                 <h3>Can I pre-order food for takeaway?</h3>
-                                <p>Yes! You can use our <a href="/pos-self/1?access_token=27a496086d6b42e4" style="color: var(--ay-gold); font-weight: 700;">Pre-Book Food system</a> or call us directly at 091222 27221. Your order will be packed hot and ready for highway pickup right when you arrive.</p>
+                                <p>Yes! You can use our <a href="/pos-self/" style="color: var(--ay-gold); font-weight: 700;">Pre-Book Food system</a> or call us directly at 091222 27221. Your order will be packed hot and ready for highway pickup right when you arrive.</p>
                             </div>
                         </div>
                         <div class="col-md-6 col-lg-4">

@@ -571,7 +571,8 @@ class HdsSalaryStatementReport(models.Model):
             })
 
             # Generate individual PDF report
-            created_line.generate_pdf_report()
+            if not self.env.context.get('skip_line_pdf'):
+                created_line.generate_pdf_report()
 
         self.state = 'done'
         return True
@@ -658,7 +659,12 @@ class HdsSalaryStatementReport(models.Model):
 
             workbook.close()
             output.seek(0)
-            self.xlsx_file = base64.b64encode(output.read())
+            xlsx_content = output.read()
+            try:
+                from odoo.tools import BinaryBytes
+                self.xlsx_file = BinaryBytes(xlsx_content, filename=filename)
+            except Exception:
+                self.xlsx_file = base64.b64encode(xlsx_content).decode('utf-8')
             self.xlsx_filename = filename
 
         return {
@@ -1012,7 +1018,7 @@ class HdsSalaryStatementLine(models.Model):
         try:
             pdf_content, _ = report_action._render_qweb_pdf(report_action.report_name, [self.id])
             self.write({
-                'pdf_file': base64.b64encode(pdf_content),
+                'pdf_file': pdf_content,
                 'pdf_filename': filename,
                 'state': 'generated',
             })

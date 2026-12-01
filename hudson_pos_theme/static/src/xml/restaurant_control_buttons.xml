@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <!-- Always show Set Order Name in the Actions dialog, also for dine-in table orders.
+         The button comes from pos_restaurant's ControlButtons extension, so this lives in a module
+         that depends on POS Restaurant (moved here from hudson_pos_actions). -->
+    <t t-name="hudson_pos_theme.RestaurantControlButtons" t-inherit="point_of_sale.ControlButtons" t-inherit-mode="extension">
+        <xpath expr="//t[@t-if='!this.pos.getOrder()?.table_id']" position="attributes">
+            <attribute name="t-if">!this.pos.disableForSelfOrder</attribute>
+        </xpath>
+    </t>
+</templates>

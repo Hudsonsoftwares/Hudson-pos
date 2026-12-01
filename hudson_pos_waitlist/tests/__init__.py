@@ -7,3 +7,4 @@ from . import test_waitlist_floor
 from . import test_waitlist_sync
 from . import test_waitlist_wait_time
 from . import test_waitlist_arrangements
+from . import test_waitlist_split

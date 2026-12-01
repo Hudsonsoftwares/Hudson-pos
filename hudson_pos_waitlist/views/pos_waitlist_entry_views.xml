@@ -66,6 +66,7 @@
                             <field name="table_ids" widget="many2many_tags" invisible="not table_ids"/>
                             <field name="pos_order_id" invisible="not pos_order_id"/>
                             <field name="shared_seating" invisible="not shared_seating"/>
+                            <field name="split_seating" invisible="not split_seating"/>
                         </group>
                         <group>
                             <field name="estimated_wait_label" invisible="state != 'waiting'"/>
@@ -73,6 +74,15 @@
                             <field name="position" invisible="state != 'waiting'"/>
                             <field name="company_id" groups="base.group_multi_company"/>
                         </group>
+                    </group>
+                    <group string="Split Seating" invisible="not split_seating">
+                        <field name="seat_ids" nolabel="1" colspan="2">
+                            <list create="0" delete="0" edit="0">
+                                <field name="table_id"/>
+                                <field name="guests" sum="Guests"/>
+                                <field name="pos_order_id"/>
+                            </list>
+                        </field>
                     </group>
                     <group string="Anything We Should Know" invisible="not guest_note">
                         <field name="guest_note" nolabel="1" colspan="2"/>
@@ -118,7 +128,10 @@
                 <field name="sequence" widget="handle"/>
                 <field name="name"/>
                 <field name="code" optional="hide" placeholder="Generated from name"/>
-                <field name="floor_ids" widget="many2many_tags" optional="show" options="{'no_create': True}"/>
+                <field name="company_id" groups="base.group_multi_company" optional="show"
+                       placeholder="All companies"/>
+                <field name="floor_ids" widget="many2many_tags" optional="show" options="{'no_create': True}"
+                       domain="['|', ('pos_config_ids', '=', False), ('pos_config_ids.company_id', '=', company_id)] if company_id else []"/>
                 <field name="active" widget="boolean_toggle"/>
             </list>
         </field>

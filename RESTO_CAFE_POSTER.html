@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Resto Cafe Solutions - Enterprise Hospitality Poster</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
+<style>
+@page {
+    size: A4 portrait;
+    margin: 0;
+}
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+body {
+    width: 1200px;
+    height: 1697px;
+    margin: 0 auto;
+    background: radial-gradient(circle at 10% 10%, #1e293b 0%, #0f172a 45%, #080c14 100%);
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    color: #f8fafc;
+    position: relative;
+    overflow: hidden;
+    padding: 60px 60px 50px 60px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+/* Background Subtle Decorative Gradients & Glows */
+.bg-glow-1 {
+    position: absolute;
+    top: -120px;
+    right: -100px;
+    width: 600px;
+    height: 600px;
+    background: radial-gradient(circle, rgba(216, 168, 78, 0.18) 0%, rgba(216, 168, 78, 0) 70%);
+    border-radius: 50%;
+    pointer-events: none;
+}
+.bg-glow-2 {
+    position: absolute;
+    bottom: -150px;
+    left: -120px;
+    width: 700px;
+    height: 700px;
+    background: radial-gradient(circle, rgba(234, 88, 12, 0.15) 0%, rgba(234, 88, 12, 0) 70%);
+    border-radius: 50%;
+    pointer-events: none;
+}
+.bg-grid {
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+                      linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+}
+
+/* Header Section */
+.header {
+    position: relative;
+    z-index: 2;
+    text-align: center;
+}
+.brand-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 18px;
+    border-radius: 999px;
+    background: rgba(216, 168, 78, 0.12);
+    border: 1px solid rgba(216, 168, 78, 0.35);
+    color: #f5cf7b;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    margin-bottom: 14px;
+}
+.brand-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 52px;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    color: #ffffff;
+    margin-bottom: 12px;
+}
+.brand-title span {
+    background: linear-gradient(135deg, #fce09b 0%, #efbe58 40%, #d8a84e 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    font-style: italic;
+}
+.brand-sub {
+    font-size: 19px;
+    font-weight: 400;
+    color: #94a3b8;
+    max-width: 820px;
+    margin: 0 auto;
+    line-height: 1.5;
+}
+
+/* Feature Grid (2 columns x 3 rows = 6 main pillars) */
+.features-grid {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 22px;
+    margin: 25px 0;
+}
+.feature-card {
+    background: rgba(15, 23, 42, 0.65);
+    backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 16px;
+    padding: 24px 26px;
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+.feature-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 4px;
+}
+.card-orange::before { background: linear-gradient(90deg, #f97316, #fb923c); }
+.card-red::before    { background: linear-gradient(90deg, #ef4444, #f87171); }
+.card-green::before  { background: linear-gradient(90deg, #10b981, #34d399); }
+.card-purple::before { background: linear-gradient(90deg, #8b5cf6, #a78bfa); }
+.card-cyan::before   { background: linear-gradient(90deg, #06b6d4, #38bdf8); }
+.card-blue::before   { background: linear-gradient(90deg, #3b82f6, #60a5fa); }
+
+.card-head {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 14px;
+}
+.card-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    flex-shrink: 0;
+}
+.icon-orange { background: rgba(249, 115, 22, 0.15); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.3); }
+.icon-red    { background: rgba(239, 68, 68, 0.15);  color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); }
+.icon-green  { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
+.icon-purple { background: rgba(139, 92, 246, 0.15); color: #a78bfa; border: 1px solid rgba(139, 92, 246, 0.3); }
+.icon-cyan   { background: rgba(6, 182, 212, 0.15);  color: #38bdf8; border: 1px solid rgba(6, 182, 212, 0.3); }
+.icon-blue   { background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); }
+
+.card-title-group h3 {
+    font-size: 19px;
+    font-weight: 700;
+    color: #ffffff;
+    letter-spacing: -0.01em;
+}
+.card-title-group span {
+    font-size: 12px;
+    font-weight: 600;
+    color: #94a3b8;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.item-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.item-list li {
+    font-size: 13.5px;
+    color: #cbd5e1;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    line-height: 1.45;
+}
+.item-list li i {
+    font-size: 12px;
+    margin-top: 3px;
+    flex-shrink: 0;
+}
+.check-orange { color: #fb923c; }
+.check-red    { color: #f87171; }
+.check-green  { color: #34d399; }
+.check-purple { color: #a78bfa; }
+.check-cyan   { color: #38bdf8; }
+.check-blue   { color: #60a5fa; }
+
+.item-list strong {
+    color: #f1f5f9;
+}
+
+/* KPI Banner */
+.kpi-strip {
+    position: relative;
+    z-index: 2;
+    background: linear-gradient(135deg, rgba(216, 168, 78, 0.15) 0%, rgba(15, 23, 42, 0.8) 100%);
+    border: 1px solid rgba(216, 168, 78, 0.35);
+    border-radius: 16px;
+    padding: 20px 30px;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 20px;
+    text-align: center;
+}
+.kpi-box strong {
+    font-family: 'Playfair Display', serif;
+    font-size: 38px;
+    font-weight: 800;
+    line-height: 1;
+    color: #f5cf7b;
+    display: block;
+    margin-bottom: 4px;
+}
+.kpi-box span {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #cbd5e1;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+/* Footer Section */
+.footer {
+    position: relative;
+    z-index: 2;
+    padding-top: 15px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.footer-left {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+}
+.footer-logo {
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    background: #d8a84e;
+    color: #0f172a;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    font-weight: 800;
+}
+.footer-brand {
+    font-size: 14px;
+    font-weight: 700;
+    color: #ffffff;
+}
+.footer-sub {
+    font-size: 12px;
+    color: #64748b;
+}
+.footer-badges {
+    display: flex;
+    gap: 10px;
+}
+.tech-badge {
+    padding: 6px 14px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 11px;
+    font-weight: 600;
+    color: #94a3b8;
+}
+</style>
+</head>
+<body>
+
+<div class="bg-glow-1"></div>
+<div class="bg-glow-2"></div>
+<div class="bg-grid"></div>
+
+<!-- HEADER -->
+<div class="header">
+    <div class="brand-pill">
+        <i class="fa fa-cutlery"></i> Resto Cafe Solutions · Operating System
+    </div>
+    <h1 class="brand-title">
+        The Complete <span>Restaurant &amp; Cafe OS</span>
+    </h1>
+    <p class="brand-sub">
+        An end-to-end hospitality platform unifying online reservations, QR walk-in waitlists, kitchen screens, central production, and cold-chain supply.
+    </p>
+</div>
+
+<!-- 6 CORE PILLARS GRID -->
+<div class="features-grid">
+
+    <!-- Pillar 1: Front of House -->
+    <div class="feature-card card-orange">
+        <div>
+            <div class="card-head">
+                <div class="card-icon icon-orange"><i class="fa fa-th-large"></i></div>
+                <div class="card-title-group">
+                    <h3>Front of House &amp; POS</h3>
+                    <span>Floor Operations &amp; Touch UI</span>
+                </div>
+            </div>
+            <ul class="item-list">
+                <li><i class="fa fa-check check-orange"></i> <span><strong>Decorated Floor Plans:</strong> Main Dining &amp; Garden Patio with 24 tables, lounge booths, bar, and outdoor grill.</span></li>
+                <li><i class="fa fa-check check-orange"></i> <span><strong>Table Booking Bridge:</strong> 24hr Gantt schedule, floor badges, walk-in creation without email requirement.</span></li>
+                <li><i class="fa fa-check check-orange"></i> <span><strong>QR Virtual Waitlist:</strong> Mobile self-join, live SMS/queue tracker, and auto-merged party tables.</span></li>
+                <li><i class="fa fa-check check-orange"></i> <span><strong>Dine-In Pre-Order Food:</strong> Guest dish pre-selection injected straight into open POS orders.</span></li>
+                <li><i class="fa fa-check check-orange"></i> <span><strong>Touch Ergonomics:</strong> 48px touch targets, Happy Hour pricelists, and 100% debranded receipts.</span></li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- Pillar 2: Kitchen Display System -->
+    <div class="feature-card card-red">
+        <div>
+            <div class="card-head">
+                <div class="card-icon icon-red"><i class="fa fa-fire"></i></div>
+                <div class="card-title-group">
+                    <h3>Kitchen &amp; Production (KDS)</h3>
+                    <span>Back of House Automation</span>
+                </div>
+            </div>
+            <ul class="item-list">
+                <li><i class="fa fa-check check-red"></i> <span><strong>Community KDS Screens:</strong> Station-wise routing for Hot Kitchen, Grill, Bar, and Cold Prep.</span></li>
+                <li><i class="fa fa-check check-red"></i> <span><strong>Stage Timers &amp; Audio Chimes:</strong> To Cook &rarr; Ready &rarr; Done with automated flashing late alerts.</span></li>
+                <li><i class="fa fa-check check-red"></i> <span><strong>Customer Status Screen:</strong> Public TV display for ready and preparing order numbers.</span></li>
+                <li><i class="fa fa-check check-red"></i> <span><strong>Central Kitchen MRP:</strong> Multi-level BoMs for batch sauces, biryani bases, and work-order timers.</span></li>
+                <li><i class="fa fa-check check-red"></i> <span><strong>Recipe PLM (ECOs):</strong> Engineering change orders for recipe versioning and cost tracking.</span></li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- Pillar 3: Cold-Chain & FEFO Inventory -->
+    <div class="feature-card card-green">
+        <div>
+            <div class="card-head">
+                <div class="card-icon icon-green"><i class="fa fa-snowflake-o"></i></div>
+                <div class="card-title-group">
+                    <h3>Cold-Chain &amp; Inventory</h3>
+                    <span>Supply Chain &amp; Freshness</span>
+                </div>
+            </div>
+            <ul class="item-list">
+                <li><i class="fa fa-check check-green"></i> <span><strong>3-Tier Multi-Warehouse:</strong> Central Kitchen &rarr; DC &rarr; Reefer Transit &rarr; Outlets.</span></li>
+                <li><i class="fa fa-check check-green"></i> <span><strong>FEFO Expiry Tracking:</strong> Automated First-Expiry First-Out removal on dairy, meats, and perishables.</span></li>
+                <li><i class="fa fa-check check-green"></i> <span><strong>Automated Reefer Routes:</strong> Temperature-controlled pull routes into walk-in chillers.</span></li>
+                <li><i class="fa fa-check check-green"></i> <span><strong>Blanket Purchase Agreements:</strong> Staged release contracts (e.g. 100 kg Basmati Rice @ &#8377;120/kg).</span></li>
+                <li><i class="fa fa-check check-green"></i> <span><strong>Preventive Maintenance:</strong> Scheduled AMCs for espresso machines, fryers, and walk-in coolers.</span></li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- Pillar 4: Catering, Banquets & Events -->
+    <div class="feature-card card-purple">
+        <div>
+            <div class="card-head">
+                <div class="card-icon icon-purple"><i class="fa fa-glass"></i></div>
+                <div class="card-title-group">
+                    <h3>Catering &amp; Banquets</h3>
+                    <span>High-Value B2B Revenue</span>
+                </div>
+            </div>
+            <ul class="item-list">
+                <li><i class="fa fa-check check-purple"></i> <span><strong>Banquet Quotation Templates:</strong> Wedding buffets, corporate lunches, and live BBQ stalls.</span></li>
+                <li><i class="fa fa-check check-purple"></i> <span><strong>E-Signature &amp; Down Payments:</strong> Online contract signing and upfront deposit collection.</span></li>
+                <li><i class="fa fa-check check-purple"></i> <span><strong>Equipment Rentals:</strong> Chafing dishes, sound setups, and mocktail bar mobile rentals.</span></li>
+                <li><i class="fa fa-check check-purple"></i> <span><strong>Recurring MRR Subscriptions:</strong> Corporate lunch memberships and specialty coffee roasts.</span></li>
+                <li><i class="fa fa-check check-purple"></i> <span><strong>Field Service AMC:</strong> Onsite coffee machine repairs, banquet installations, and staff dispatches.</span></li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- Pillar 5: Marketing & Packaged Retail -->
+    <div class="feature-card card-cyan">
+        <div>
+            <div class="card-head">
+                <div class="card-icon icon-cyan"><i class="fa fa-shopping-bag"></i></div>
+                <div class="card-title-group">
+                    <h3>eCommerce &amp; Marketing</h3>
+                    <span>Guest Retention &amp; Retail</span>
+                </div>
+            </div>
+            <ul class="item-list">
+                <li><i class="fa fa-check check-cyan"></i> <span><strong>Packaged Food Webshop:</strong> 25 published retail delicacies (Banana chips, pickles, spice blends).</span></li>
+                <li><i class="fa fa-check check-cyan"></i> <span><strong>Yearly Celebration CRM:</strong> Automated Email &amp; SMS birthday and wedding anniversary reminders.</span></li>
+                <li><i class="fa fa-check check-cyan"></i> <span><strong>Culinary Blog &amp; Masterclasses:</strong> Ticketed barista workshops and Malabar heritage food festivals.</span></li>
+                <li><i class="fa fa-check check-cyan"></i> <span><strong>Corporate Catering Pipeline:</strong> Lead scoring and stage tracking for banquet inquiries.</span></li>
+                <li><i class="fa fa-check check-cyan"></i> <span><strong>Multi-Team Helpdesk:</strong> SLA-driven guest feedback, refunds, and POS support.</span></li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- Pillar 6: Workforce, eLearning & Compliance -->
+    <div class="feature-card card-blue">
+        <div>
+            <div class="card-head">
+                <div class="card-icon icon-blue"><i class="fa fa-graduation-cap"></i></div>
+                <div class="card-title-group">
+                    <h3>Workforce &amp; Compliance</h3>
+                    <span>Staff Academy &amp; Operations</span>
+                </div>
+            </div>
+            <ul class="item-list">
+                <li><i class="fa fa-check check-blue"></i> <span><strong>2-Week Shift Rotas:</strong> Role-based scheduling for Chefs, Baristas, Captains, and Waitstaff.</span></li>
+                <li><i class="fa fa-check check-blue"></i> <span><strong>Resto Academy (eLearning):</strong> Video courses on Kerala cuisine, barista art, and hygiene SOPs.</span></li>
+                <li><i class="fa fa-check check-blue"></i> <span><strong>FSSAI Hygiene Standards:</strong> Staff health fitness certificates and food hygiene skill matrices.</span></li>
+                <li><i class="fa fa-check check-blue"></i> <span><strong>Indian Statutory Payroll:</strong> Full EPF, ESIC, Professional Tax (PT), and Form 138 TDS accounting.</span></li>
+                <li><i class="fa fa-check check-blue"></i> <span><strong>Delivery Fleet Routing:</strong> Batched multi-drop delivery dispatch for vans and electric scooters.</span></li>
+            </ul>
+        </div>
+    </div>
+
+</div>
+
+<!-- KPI SUMMARY BAR -->
+<div class="kpi-strip">
+    <div class="kpi-box">
+        <strong>3</strong>
+        <span>Connected Outlets</span>
+    </div>
+    <div class="kpi-box">
+        <strong>48px</strong>
+        <span>Touch Ergonomics</span>
+    </div>
+    <div class="kpi-box">
+        <strong>100%</strong>
+        <span>Debranded Experience</span>
+    </div>
+    <div class="kpi-box">
+        <strong>0</strong>
+        <span>Seating Collisions</span>
+    </div>
+</div>
+
+<!-- FOOTER -->
+<div class="footer">
+    <div class="footer-left">
+        <div class="footer-logo">R</div>
+        <div>
+            <div class="footer-brand">Resto Cafe Solutions · Enterprise Hospitality OS</div>
+            <div class="footer-sub">Built for Restaurants, Cafes, Central Kitchens &amp; Multi-Branch Franchises</div>
+        </div>
+    </div>
+    <div class="footer-badges">
+        <span class="tech-badge">Odoo 20 Custom Engine</span>
+        <span class="tech-badge">WebSocket Bus Sync</span>
+        <span class="tech-badge">Non-Destructive Demo Guard</span>
+    </div>
+</div>
+
+</body>
+</html>

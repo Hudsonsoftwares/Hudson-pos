@@ -1,3 +1,5 @@
+from psycopg2.errors import LockNotAvailable, SerializationFailure
+
 from odoo import api, fields, models, _
 
 class AccountWorkingFile(models.Model):
@@ -99,13 +101,28 @@ class AccountOnlineSync(models.Model):
             if menu and menu.active:
                 menu.sudo().write({'active': False})
 
-        # Ensure PAN Entity is under Transactions with sequence 20
+        # Ensure PAN Entity is under Transactions with sequence 20.
+        # _register_hook runs on every registry load in every worker; only
+        # write when something actually differs, otherwise concurrent workers
+        # reloading after an upgrade all UPDATE the same row and PostgreSQL
+        # raises SerializationFailure ("concurrent update").
         pan_menu = self.env.ref('l10n_in.menu_l10n_in_pan_entity', raise_if_not_found=False)
         trans_menu = self.env.ref('account.account_transactions_menu', raise_if_not_found=False)
         if pan_menu and trans_menu:
-            pan_menu.sudo().write({
-                'parent_id': trans_menu.id,
-                'sequence': 20,
-                'active': True,
-            })
+            pan_menu = pan_menu.sudo().with_context(active_test=False)
+            vals = {}
+            if pan_menu.parent_id.id != trans_menu.id:
+                vals['parent_id'] = trans_menu.id
+            if pan_menu.sequence != 20:
+                vals['sequence'] = 20
+            if not pan_menu.active:
+                vals['active'] = True
+            if vals:
+                # Another worker may be doing the same write right now; if so,
+                # skip it instead of aborting the whole registry load.
+                try:
+                    with self.env.cr.savepoint():
+                        pan_menu.write(vals)
+                except (SerializationFailure, LockNotAvailable):
+                    pass
 

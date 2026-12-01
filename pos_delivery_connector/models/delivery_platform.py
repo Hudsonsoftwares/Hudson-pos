@@ -25,6 +25,10 @@ class PosDeliveryPlatform(models.Model):
     active = fields.Boolean(string='Active', default=True)
     sequence = fields.Integer(string='Sequence', default=10)
     color = fields.Integer(string='Color Index', default=0)
+    logo = fields.Image(
+        string='Logo', max_width=256, max_height=256,
+        help='Shown on the Kitchen Display ticket heading next to the platform order code. '
+             'Without a logo the ticket shows the platform name in its colour.')
     auto_accept = fields.Boolean(
         string='Auto-Accept Orders',
         default=False,

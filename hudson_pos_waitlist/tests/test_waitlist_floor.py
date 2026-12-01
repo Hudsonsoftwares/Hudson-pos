@@ -595,6 +595,15 @@ class TestWaitlistFloorMatching(TestFrontendCommon):
         self.assertNotEqual(guest_a.partner_id, guest_b.partner_id)
         self.assertEqual((order_a.customer_count, order_b.customer_count), (3, 1))
         self.assertEqual((guest_a.shared_seating, guest_b.shared_seating), (False, True))
+        # Each guest sees the table's seat count; the sharing guest also sees their own share.
+        status_a, status_b = guest_a._public_status(), guest_b._public_status()
+        self.assertEqual((status_a['table_seats'], status_a['shared_seating']), (4, False))
+        self.assertIn('4 seats at your table for your party of 3', status_a['seats_label'])
+        self.assertEqual((status_b['table_seats'], status_b['shared_seating']), (4, True))
+        self.assertIn('Shared table: 4 seats in total. Please use 1 seat(s)', status_b['seats_label'])
+        page = self.url_open(f'/waitlist/s/{guest_b.sudo().access_token}').text
+        self.assertIn('Shared table: 4 seats in total', page)
+        self.assertIn('id="wl_detail_seats"', page)
         # Every later sync of either order updates that order only.
         self.assertEqual(self._sync_target(order_a.uuid, table), order_a)
         self.assertEqual(self._sync_target(order_b.uuid, table), order_b)

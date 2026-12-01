@@ -106,7 +106,9 @@ class PosWaitlistController(http.Controller):
 
     def _render_join_form(self, pos_config, restaurant_token, values=None, errors=None, status=200,
                           find=None):
-        tags = request.env['pos.waitlist.tag'].sudo().search([])
+        Tag = request.env['pos.waitlist.tag'].sudo()
+        # This restaurant's company tags and the shared ones, never another company's.
+        tags = Tag.search(Tag._company_domain(pos_config.company_id))
         Entry = request.env['pos.waitlist.entry'].sudo()
         # Read on every request from the POS's current active floors: new / renamed floors show
         # up without regenerating the QR code.
@@ -217,9 +219,12 @@ class PosWaitlistController(http.Controller):
             ip = forwarded.split(',')[-1].strip()[:64] or ip
         return ip or 'unknown'
 
-    def _lookup_rate_key(self):
-        """HMAC of the client IP: neither the IP nor the phone number is ever stored."""
-        return hmac(request.env(su=True), 'hudson-waitlist-find-my-place', self._client_ip())
+    def _lookup_rate_key(self, pos_config):
+        """HMAC of the client IP and the restaurant: neither the IP nor the phone number is
+        ever stored. Counted per POS, so lookups at one restaurant (or company) never use up
+        the guest's attempts at another one."""
+        return hmac(request.env(su=True), 'hudson-waitlist-find-my-place',
+                    f'{pos_config.id}:{self._client_ip()}')
 
     # csrf=False for the same reason as the join POST. The lookup creates nothing and only
     # ever searches the POS named in the URL token.
@@ -238,7 +243,7 @@ class PosWaitlistController(http.Controller):
             return self._render_join_form(pos_config, restaurant_token, find=find)
 
         Attempt = request.env['pos.waitlist.lookup.attempt'].sudo()
-        if not Attempt._register_attempt(self._lookup_rate_key(), _LOOKUP_RATE_LIMIT, _LOOKUP_RATE_WINDOW):
+        if not Attempt._register_attempt(self._lookup_rate_key(pos_config), _LOOKUP_RATE_LIMIT, _LOOKUP_RATE_WINDOW):
             _logger.info("Waitlist Find My Place rate limit hit for POS %s", pos_config.id)
             find['error'] = _("Too many attempts. Please try again in a few minutes.")
             return self._render_join_form(pos_config, restaurant_token, find=find, status=429)

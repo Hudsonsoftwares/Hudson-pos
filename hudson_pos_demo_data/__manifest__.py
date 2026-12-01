@@ -3,7 +3,7 @@
 
 {
     'name': 'POS Demo Data (Restaurant, Cafe, Loyalty & Inventory)',
-    'version': '20.0.1.0.39',
+    'version': '20.0.1.0.41',
     'category': 'Sales/Point of Sale',
     'author': 'Hudson',
     'summary': 'Declarative XML & Python Demo Data for POS (Restaurant, Cafe, Loyalty & Inventory), auto-installed and loaded per app as apps get installed',

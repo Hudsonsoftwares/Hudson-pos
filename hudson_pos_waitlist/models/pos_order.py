@@ -44,6 +44,10 @@ class PosOrder(models.Model):
             for entry in self.env['pos.waitlist.entry'].sudo().search([
                     ('pos_order_uuid', 'in', uuids), ('pos_order_id', '=', False)]):
                 entry.pos_order_id = orders.filtered(lambda o: o.uuid == entry.pos_order_uuid)[:1]
+            # A part of a split group: its own order at its table.
+            for part in self.env['pos.waitlist.seat'].sudo().search([
+                    ('pos_order_uuid', 'in', uuids), ('pos_order_id', '=', False)]):
+                part.pos_order_id = orders.filtered(lambda o: o.uuid == part.pos_order_uuid)[:1]
         # A new order on a table: that table is now occupied.
         notify_waitlist_floors(self.env, orders.sudo().table_id.floor_id)
         return orders
@@ -61,26 +65,38 @@ class PosOrder(models.Model):
         * no other order is ever merged into it: an order already on the server updates itself,
           a new one goes to the table's other open order, else is created.
 
+        Every part of a split group (``pos.waitlist.seat``) is such an own order too.
+
         Every other case (any table without a shared waitlist seating) is the standard one.
         """
         uuid = order.get('uuid')
         if not (uuid and order.get('table_id') and order.get('state') == 'draft'):
             return super()._get_open_order(order)
-        Entry = self.env['pos.waitlist.entry'].sudo()
-        if Entry.search_count([('shared_seating', '=', True), ('pos_order_uuid', '=', uuid)], limit=1):
+        if self._waitlist_separate_uuids([uuid]):
             return self.search([('uuid', '=', uuid)], limit=1)
         found = super()._get_open_order(order)
-        if not found or found.uuid == uuid or not Entry.search_count([
-                ('shared_seating', '=', True), ('pos_order_uuid', '=', found.uuid)], limit=1):
+        if not found or found.uuid == uuid or not self._waitlist_separate_uuids([found.uuid]):
             return found
         own = self.search([('uuid', '=', uuid)], limit=1)
         if own:
             return own
         drafts = self.search([('table_id', '=', found.table_id.id), ('state', '=', 'draft'),
                               ('config_id', '=', found.config_id.id)], order='id desc')
-        separate = set(Entry.search([('shared_seating', '=', True),
-                                     ('pos_order_uuid', 'in', drafts.mapped('uuid'))]).mapped('pos_order_uuid'))
+        separate = self._waitlist_separate_uuids(drafts.mapped('uuid'))
         return drafts.filtered(lambda o: o.uuid not in separate)[:1]
+
+    @api.model
+    def _waitlist_separate_uuids(self, uuids):
+        """The uuids among ``uuids`` of waitlist orders that must stay separate: a guest's own
+        order at a shared table, or the order of a part of a split group."""
+        uuids = [u for u in uuids if u]
+        if not uuids:
+            return set()
+        separate = set(self.env['pos.waitlist.entry'].sudo().search([
+            ('shared_seating', '=', True), ('pos_order_uuid', 'in', uuids)]).mapped('pos_order_uuid'))
+        separate |= set(self.env['pos.waitlist.seat'].sudo().search([
+            ('pos_order_uuid', 'in', uuids)]).mapped('pos_order_uuid'))
+        return separate
 
     def write(self, vals):
         if 'state' not in vals and 'table_id' not in vals:

@@ -14,7 +14,8 @@ data that may have been modified by the user, every load runs inside ``protect_e
   * ``write`` / ``unlink`` called *directly by demo code* (this module's files) on pre-existing
     records are filtered: only fields that were added by the modules being installed in this run
     are written (they did not exist before, so nobody can have modified them), plus additive
-    links of implied groups on ``res.groups`` (enables a feature, removes nothing). Everything else
+    links of implied groups on ``res.groups`` and of companies / groups on ``res.users`` (gives
+    access to the demo companies or enables a feature, removes nothing). Everything else
     is skipped and logged; pre-existing records are never deleted.
   * Writes made by Odoo's own business logic (validating a transfer updates quants, confirming an
     order...) are not filtered, so stock and accounting stay consistent; demo code that would use
@@ -84,11 +85,18 @@ class _GuardState:
                 allowed[key] = value
             elif records._name == 'res.groups' and _only_links(value):
                 allowed[key] = value
+            elif records._name == 'res.users' and key in _ADDITIVE_USER_FIELDS and _only_links(value):
+                # Giving a user access to the demo companies / a feature group removes nothing.
+                allowed[key] = value
         return allowed
 
     def skip(self, records, what):
         key = (records._name, what)
         self.skipped[key] = self.skipped.get(key, 0) + len(records)
+
+
+# res.users fields demo code may extend on existing users with LINK commands only.
+_ADDITIVE_USER_FIELDS = frozenset(('company_ids', 'group_ids'))
 
 
 def _only_links(value):

@@ -14,7 +14,7 @@
 import logging
 
 from odoo import Command
-from .demo_guard import get_param, set_param
+from .demo_guard import get_param, set_param, unguarded
 
 _logger = logging.getLogger(__name__)
 
@@ -59,6 +59,81 @@ def ean13(first12):
 
 
 # --------------------------------------------------------------------------- 0. multi-company
+# Company fields that Settings requires (res.config.settings fields related to the company, required
+# in Python or in the settings view) -> fallback used when the field has no default of its own.
+# A field is only handled when its app is installed, and only when it is still EMPTY.
+_COMPANY_SETTINGS_DEFAULTS = {
+    'partnership_label': 'Members',                     # partnership (its settings onchange renames a menu)
+    'account_check_printing_layout': 'disabled',        # account_check_printing
+    'attendance_barcode_source': 'front',               # hr_attendance
+    'picking_policy': 'direct',                         # stock
+    'point_of_sale_ticket_portal_url_display_mode': None,  # point_of_sale (own default only)
+    'sms_provider': None,                               # sms_twilio (own default only)
+}
+
+
+def _complete_company_setup(env, main_company, companies):
+    """Fill what Odoo normally sets up when a company is created, for every app installed so far.
+
+    Sister companies created (or found) by the demo can end up without these values, e.g. when the
+    company existed before an app was installed and that app's own setup was skipped. Only EMPTY
+    fields are filled, so values chosen by a user are never changed; that is why this runs outside
+    the demo guard (which otherwise refuses any write on a company created in an earlier run).
+    Runs on every demo load, so apps installed later get their values too.
+    """
+    Company = env['res.company'].sudo()
+    fields_ = Company._fields
+    for company in companies.sudo():
+        company = company.with_company(company)
+        filled = []
+        with unguarded():
+            # 1. Working hours (resource): also gives the company its timezone.
+            if 'resource_calendar_id' in fields_ and not company.resource_calendar_id \
+                    and hasattr(company, '_create_resource_calendar'):
+                try:
+                    with env.cr.savepoint():
+                        company._create_resource_calendar()
+                        filled.append('resource_calendar_id')
+                except Exception as e:
+                    _logger.warning("Hudson POS: could not create working hours for %s: %s", company.name, e)
+
+            # 2. Internal project + Training/Meeting (+ Time Off) tasks (hr_timesheet & co).
+            if 'internal_project_id' in fields_ and not company.internal_project_id \
+                    and hasattr(company, '_create_internal_project_task'):
+                try:
+                    with env.cr.savepoint():
+                        company._create_internal_project_task()
+                        filled.append('internal_project_id')
+                except Exception as e:
+                    _logger.warning("Hudson POS: could not create internal project for %s: %s", company.name, e)
+
+            # 3. Simple values: the field's own default, else the fallback above.
+            vals = {}
+            for fname, fallback in _COMPANY_SETTINGS_DEFAULTS.items():
+                if fname in fields_ and not company[fname]:
+                    value = Company.default_get([fname]).get(fname) or fallback
+                    if value:
+                        vals[fname] = value
+            if 'nomenclature_id' in fields_ and not company.nomenclature_id:
+                nomenclature = Company.default_get(['nomenclature_id']).get('nomenclature_id') or \
+                    env.ref('barcodes.default_barcode_nomenclature', raise_if_not_found=False)
+                if nomenclature:
+                    vals['nomenclature_id'] = getattr(nomenclature, 'id', nomenclature)
+            if 'tz' in fields_ and not company.tz:
+                tz = main_company.tz or env.user.tz or 'Asia/Kolkata'
+                vals['tz'] = tz
+            if vals:
+                try:
+                    with env.cr.savepoint():
+                        company.write(vals)
+                        filled.extend(vals)
+                except Exception as e:
+                    _logger.warning("Hudson POS: could not complete settings of %s (%s): %s",
+                                    company.name, ', '.join(vals), e)
+        if filled:
+            _logger.info("Hudson POS: completed company setup of %s: %s", company.name, ', '.join(filled))
+
+
 def _multi_company(env):
     """Ensure 3 default companies exist and all internal users have multi-company access (R2)."""
     Company = env['res.company'].sudo()
@@ -108,6 +183,11 @@ def _multi_company(env):
         _bind(env, 'rc_company_3', c3)
 
     all_companies = c1 | c2 | c3
+
+    # Give the sister companies every value Odoo sets up for a new company (working hours,
+    # internal project, timezone, barcode nomenclature...). Without them their Settings page
+    # cannot be opened or saved ("Missing required fields").
+    _complete_company_setup(env, c1, c2 | c3)
 
     # Provision default warehouses for sister companies
     if 'stock.warehouse' in env:
@@ -159,15 +239,17 @@ def _branding(env):
     india = env.ref('base.in', raise_if_not_found=False)
     kerala = env['res.country.state'].search([('country_id.code', '=', 'IN'), ('code', '=', 'KL')], limit=1)
     vals = {}
+    pristine = company.name == 'My Company'
     if company.name in ('My Company', 'Resto Cafe Solutions'):
-        if company.name == 'My Company':
+        if pristine:
             vals.update({'name': 'Resto Cafe Solutions', 'street': 'Marine Drive', 'city': 'Kochi', 'zip': '682031'})
             # never overwrite real contact details (the company e-mail is the sender address of outgoing mail)
             for field, value in (('email', 'hello@restocafe.example'), ('phone', '+91 484 400 1234'),
                                  ('website', 'https://www.restocafe.example')):
                 if not company[field]:
                     vals[field] = value
-            company.partner_id.write({'name': 'Resto Cafe Solutions'})
+            with unguarded():
+                company.partner_id.write({'name': 'Resto Cafe Solutions'})
 
         # Heal any dirty leaves/allocations that would block setting company country to India
         if india and company.country_id != india:
@@ -203,7 +285,13 @@ def _branding(env):
     if 'report_footer' in company._fields and not company.report_footer:
         vals['report_footer'] = 'Resto Cafe Solutions • 26th Mile Bridge, Kanjirappally, Kerala • Phone: +91 484 400 1234 • GSTIN: 32AAKCR7342M1Z5 • Email: hello@restocafe.example'
     if vals:
-        company.write(vals)
+        if pristine:
+            # Odoo's untouched default company of a brand-new database: nobody can have modified
+            # it yet, so the demo branding is applied even though the company existed before the run.
+            with unguarded():
+                company.write(vals)
+        else:
+            company.write(vals)
 
 
 # --------------------------------------------------------------------------- 2. GST

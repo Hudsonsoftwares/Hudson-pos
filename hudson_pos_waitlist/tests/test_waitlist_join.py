@@ -6,7 +6,7 @@ import traceback
 from urllib.parse import urlparse
 
 from odoo import api, SUPERUSER_ID
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 from odoo.orm.environments import Transaction
 from odoo.sql_db import db_connect, PG_CONCURRENCY_EXCEPTIONS_TO_RETRY
 from odoo.tests import HttpCase, TransactionCase, tagged
@@ -169,7 +169,7 @@ class TestWaitlistJoin(WaitlistCommon):
             with self.assertRaises(ValidationError, msg=f"guest_name={bad!r}"):
                 self.join(guest_name=bad)
         for bad in ('', '12', 'call me', '+1 555 <script>', '1' * 20,
-                    '5550000001', '6123456789',          # must start with 7, 8 or 9
+                    '5550000001', '1123456789',          # landline: must start with 6-9
                     '987654321', '98765432101',          # 9 / 11 digits
                     '+1 987 654 3210', '+44 12', '98765 4321a'):
             with self.assertRaises(ValidationError, msg=f"phone={bad!r}"):
@@ -181,7 +181,7 @@ class TestWaitlistJoin(WaitlistCommon):
             entry, created = self.join(guest_name=name, phone=f'98765432{i:02d}')
             self.assertTrue(created, name)
             self.assertEqual(entry.guest_name, ' '.join(name.split()))
-        for i, phone in enumerate(('7012345678', '8012345678', '9012345678')):
+        for i, phone in enumerate(('6201234567', '7012345678', '8012345678', '9012345678')):
             entry, created = self.join(phone=phone)
             self.assertTrue(created, phone)
             self.assertEqual((entry.phone, entry.phone_normalized),
@@ -247,6 +247,67 @@ class TestWaitlistJoin(WaitlistCommon):
         status = repr(local._public_status())
         self.assertNotIn(str(local.partner_id.id), re.findall(r'\d+', status))
         self.assertNotIn('partner', status)
+
+    def test_qr_self_join_enabled_by_default_with_qr_code(self):
+        Config = self.env['pos.config']
+        config = Config.create({'name': 'Default QR Resto'})
+        self.assertTrue(config.enable_qr_self_join, "QR Self Join is on by default")
+        self.assertTrue(config.waitlist_token)
+        self.assertTrue(config.qr_code_image, "QR code generated right away")
+        self.assertEqual(config.qr_code_url, config.qr_join_url)
+        # Explicitly off: no QR code until it is enabled, then generated once.
+        off = Config.create({'name': 'No QR Resto', 'enable_qr_self_join': False})
+        self.assertFalse(off.qr_code_image)
+        off.enable_qr_self_join = True
+        self.assertTrue(off.qr_code_image)
+        image = off.qr_code_image
+        off.write({'enable_qr_self_join': False})
+        off.write({'enable_qr_self_join': True})
+        self.assertEqual(off.qr_code_image, image, "an existing QR code is never regenerated")
+
+    def test_new_customer_belongs_to_pos_company(self):
+        entry, _c = self.join(guest_name='Company Guest', phone='9550123456')
+        self.assertEqual(entry.partner_id.company_id, self.config_a.company_id)
+
+    def test_entry_customer_and_tags_must_match_company(self):
+        other_company = self.env['res.company'].create({'name': 'Other WL Co 2'})
+        entry, _c = self.join()
+        foreign_partner = self.env['res.partner'].create({
+            'name': 'Foreign', 'phone': '8111133333', 'company_id': other_company.id})
+        with self.assertRaises(UserError):
+            entry.partner_id = foreign_partner
+        foreign_tag = self.env['pos.waitlist.tag'].create({'name': 'Foreign Tag', 'company_id': other_company.id})
+        with self.assertRaises(UserError):
+            entry.tag_ids = foreign_tag
+        shared = self.env['pos.waitlist.tag'].create({'name': 'Shared Tag', 'company_id': False})
+        entry.tag_ids = shared  # shared tags are fine everywhere
+
+    def test_tags_offered_per_company(self):
+        Tag = self.env['pos.waitlist.tag']
+        other_company = self.env['res.company'].create({'name': 'Other WL Co 3'})
+        own = Tag.create({'name': 'Own Tag'})
+        self.assertEqual(own.company_id, self.env.company)
+        foreign = Tag.create({'name': 'Foreign Only', 'company_id': other_company.id})
+        offered = Tag.search(Tag._company_domain(self.config_a.company_id))
+        self.assertIn(own, offered)
+        self.assertIn(self.env.ref('hudson_pos_waitlist.waitlist_tag_high_chair'), offered)
+        self.assertNotIn(foreign, offered)
+        # Another company's tag code posted by hand is refused like an unknown one.
+        with self.assertRaises(ValidationError):
+            self.join(tags=[foreign.code])
+        entry, _c = self.join(tags=[own.code, 'birthday'])
+        self.assertEqual(entry.tag_ids, own | self.env.ref('hudson_pos_waitlist.waitlist_tag_birthday'))
+
+    def test_tag_floors_must_belong_to_tag_company(self):
+        other_company = self.env['res.company'].create({'name': 'Other WL Co 4'})
+        floor = self.env['restaurant.floor'].create({
+            'name': 'WL MC Floor', 'pos_config_ids': [(4, self.config_a.id)]})
+        Tag = self.env['pos.waitlist.tag']
+        Tag.create({'name': 'Own Floor Tag', 'floor_ids': [(6, 0, floor.ids)]})
+        Tag.create({'name': 'Shared Floor Tag', 'company_id': False, 'floor_ids': [(6, 0, floor.ids)]})
+        with self.assertRaises(ValidationError):
+            Tag.create({'name': 'Wrong Floor Tag', 'company_id': other_company.id,
+                        'floor_ids': [(6, 0, floor.ids)]})
 
     def test_guest_note_saved_and_cleaned(self):
         entry, _c = self.join(guest_note='  Nut allergy,\r\n\r\n  quiet corner please \x07 ')
@@ -370,8 +431,8 @@ class TestWaitlistRoutes(HttpCase, WaitlistCommon):
         self.assertEqual(res.status_code, 400)
         self.assertIn('Please enter a name using letters and spaces only.', res.text)
         self.assertIn('Please enter a valid phone number for the selected country.', res.text)
-        res = self.post_join(self.config_a, phone='6123456789')
-        self.assertIn('Please enter a valid 10-digit Indian mobile number starting with 7, 8 or 9.', res.text)
+        res = self.post_join(self.config_a, phone='1123456789')
+        self.assertIn('Please enter a valid 10-digit Indian mobile number starting with 6, 7, 8 or 9.', res.text)
         self.assertFalse(self.Entry.search([('config_id', '=', self.config_a.id)]))
 
     def test_form_fields_and_client_checks(self):
@@ -381,7 +442,7 @@ class TestWaitlistRoutes(HttpCase, WaitlistCommon):
         self.assertIn('name="guest_note"', html)
         self.assertIn('Anything we should know?', html)
         self.assertIn('+91', html)
-        for marker in ('function checkName', 'function checkPhone', 'function checkSize', '[789][0-9]{9}',
+        for marker in ('function checkName', 'function checkPhone', 'function checkSize', '[6-9][0-9]{9}',
                        'name="phone_country"', 'libphonenumber-js@1.11.12', '<option value="US"'):
             self.assertIn(marker, html)
         self.config_a.waitlist_max_party_size = 0
@@ -733,6 +794,14 @@ class TestWaitlistFindMyPlace(HttpCase, WaitlistCommon):
         self.assertRecovered(self.find(self.config_a, '+91 95501 00001'), entry)
         self.env['pos.waitlist.lookup.attempt']._gc_lookup_attempts()
         self.assertEqual(self.env['pos.waitlist.lookup.attempt'].search_count([]), 1)
+
+    def test_rate_limit_is_per_restaurant(self):
+        """Lookups at one restaurant never use up the guest's attempts at another one."""
+        for i in range(10):
+            self.assertEqual(self.find(self.config_a, f'955000{i:04d}').status_code, 200)
+        self.assertEqual(self.find(self.config_a, '9550009999').status_code, 429)
+        entry_b, _c = self.join(self.config_b)
+        self.assertRecovered(self.find(self.config_b, '+91 95501 00001'), entry_b)
 
     def test_rate_limit_is_per_client_behind_local_proxy(self):
         """Behind a local proxy/tunnel every guest comes from loopback: limit per forwarded client."""

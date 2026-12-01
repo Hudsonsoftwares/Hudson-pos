@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- No "Odoo" branding anywhere in the POS: receipts (printed, emailed, backend PDF),
+         browser tab titles and tab icons. Core files are never edited. -->
+
+    <!-- Receipt footer: drop "Powered by Odoo". -->
+    <template id="pos_order_receipt_footer_debrand" inherit_id="point_of_sale.pos_order_receipt_footer">
+        <xpath expr="//div[strong[text()='Odoo']]" position="replace"/>
+    </template>
+
+    <!-- POS screen: tab title and icon. -->
+    <template id="pos_index_debrand" inherit_id="point_of_sale.index">
+        <xpath expr="//title" position="replace">
+            <title>Point of Sale</title>
+        </xpath>
+        <xpath expr="//link[@rel='icon']" position="attributes">
+            <attribute name="href">/web/binary/company_logo</attribute>
+        </xpath>
+    </template>
+
+    <!-- Customer display: tab title and icon. -->
+    <template id="customer_display_index_debrand" inherit_id="point_of_sale.customer_display_index">
+        <xpath expr="//title[not(*)]" position="replace">
+            <title>Customer Display</title>
+        </xpath>
+        <xpath expr="//link[@rel='icon']" position="attributes">
+            <attribute name="href">/web/binary/company_logo</attribute>
+        </xpath>
+    </template>
+</odoo>

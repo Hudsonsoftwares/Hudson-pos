@@ -1,6 +1,7 @@
 import { onWillUnmount } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { registry } from "@web/core/registry";
+import { user } from "@web/core/user";
 import { useService } from "@web/core/utils/hooks";
 import { debounce } from "@web/core/utils/timing";
 import { FormController } from "@web/views/form/form_controller";
@@ -14,11 +15,28 @@ import { listView } from "@web/views/list/list_view";
 // the views simply re-read it.
 const EVENT = "hudson_waitlist_changed";
 
+/**
+ * The event goes to every POS user of every company: only react when the changed entries
+ * belong to one of the companies this tab is working in.
+ */
+function concernsActiveCompanies(payload) {
+    const companyIds = payload?.company_ids;
+    if (!companyIds?.length) {
+        return true; // older payload without companies: reload to be safe
+    }
+    const active = new Set((user.activeCompanies || []).map((c) => c.id));
+    return companyIds.some((id) => active.has(id));
+}
+
 /** Re-read the view when the waitlist changes elsewhere. */
 function useWaitlistLiveReload(onChange) {
     const bus = useService("bus_service");
     const run = debounce((payload) => onChange(payload || {}), 300);
-    const unsubscribe = bus.subscribe(EVENT, (payload) => run(payload));
+    const unsubscribe = bus.subscribe(EVENT, (payload) => {
+        if (concernsActiveCompanies(payload)) {
+            run(payload);
+        }
+    });
     onWillUnmount(() => {
         unsubscribe?.();
         run.cancel?.();

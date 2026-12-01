@@ -119,8 +119,76 @@
                 No suitable table on <b t-out="this.preferredFloorName"/> right now: every floor is offered.
             </div>
 
+            <!-- Party willing to share: seat it together, or split it across several tables. -->
+            <div t-if="!this.state.loading and this.state.canSplit" class="o_hw_split_toggle d-flex flex-wrap align-items-center gap-2 px-3 py-2 border-bottom small">
+                <div class="btn-group" role="group">
+                    <button class="btn btn-sm o_hw_mode_together"
+                            t-att-class="this.state.splitMode ? 'btn-outline-secondary' : 'btn-secondary'"
+                            t-on-click="() => this.setSplitMode(false)">Seat together</button>
+                    <button class="btn btn-sm o_hw_mode_split"
+                            t-att-class="this.state.splitMode ? 'btn-secondary' : 'btn-outline-secondary'"
+                            t-on-click="() => this.setSplitMode(true)">Split across tables</button>
+                </div>
+                <span t-if="!this.arrangements.length and this.state.splits.length" class="text-muted">
+                    No table seats the whole group together: a split is suggested.
+                </span>
+            </div>
+
+            <!-- Split group: server suggestions + the host's split (guests per table). -->
+            <div t-if="!this.state.loading and this.state.splitMode" class="o_hw_split px-3 py-2 border-bottom small">
+                <div class="fw-bold mb-1">Split a group of <t t-out="this.partySize"/> across shared tables</div>
+                <div t-if="!this.state.splits.length" class="o_hw_no_split text-muted mb-2">
+                    No suggested split right now: tap tables below to build one.
+                </div>
+                <div t-else="" class="d-flex flex-wrap gap-2 mb-2">
+                    <button t-foreach="this.state.splits" t-as="split" t-key="split.key"
+                            class="btn btn-sm text-start o_hw_split_suggestion"
+                            t-att-class="this.isSplitSelected(split) ? 'btn-primary' : 'btn-outline-primary'"
+                            t-att-data-tables="split.table_numbers.join('+')"
+                            t-on-click="() => this.selectSplit(split)">
+                        <div class="fw-bold">
+                            <t t-out="this.splitTitle(split)"/>
+                            <span t-if="split_first" class="badge text-bg-success ms-1">Best</span>
+                            <span t-if="split.shared" class="badge text-bg-info ms-1">Shared</span>
+                        </div>
+                        <div class="o_hw_arrangement_detail" t-out="this.splitDetail(split)"/>
+                    </button>
+                </div>
+                <ul t-if="this.splitRows.length" class="list-unstyled m-0 o_hw_split_parts">
+                    <li t-foreach="this.splitRows" t-as="item" t-key="item.part.table_id"
+                        class="d-flex flex-wrap align-items-center gap-2 py-1 o_hw_split_part"
+                        t-att-data-table="item.row.table_number">
+                        <span class="fw-bold">Table <t t-out="item.row.table_number"/></span>
+                        <span t-if="item_first" class="badge text-bg-light border" title="The guest's page and the first order use this table">Main</span>
+                        <span class="text-muted">
+                            <t t-out="this.splitSeats(item.row)"/> free<t t-if="item.row.occupied"> · <t t-out="item.row.occupied"/> / <t t-out="item.row.seats"/> occupied</t>
+                            <t t-if="this.floors.length > 1"> · <t t-out="item.row.floor_name"/></t>
+                        </span>
+                        <span class="ms-auto d-inline-flex align-items-center gap-1">
+                            <button class="btn btn-sm btn-outline-secondary o_hw_split_minus" title="One guest less"
+                                    t-att-disabled="item.part.guests &lt;= 1"
+                                    t-on-click="() => this.changeSplitGuests(item.part.table_id, -1)">−</button>
+                            <span class="fw-bold px-2 o_hw_split_guests" t-out="item.part.guests"/>
+                            <button class="btn btn-sm btn-outline-secondary o_hw_split_plus" title="One guest more"
+                                    t-att-disabled="item.part.guests >= this.splitSeats(item.row)"
+                                    t-on-click="() => this.changeSplitGuests(item.part.table_id, 1)">+</button>
+                            <span class="text-muted">guests</span>
+                            <button class="btn btn-sm btn-link text-danger p-0 ms-2" title="Remove this table"
+                                    t-on-click="() => this.removeSplitPart(item.part.table_id)">Remove</button>
+                        </span>
+                    </li>
+                </ul>
+                <div class="mt-1 d-flex flex-wrap gap-2 align-items-center">
+                    <span class="fw-bold o_hw_split_total">
+                        <t t-out="this.splitTotal"/> / <t t-out="this.partySize"/> guests placed
+                    </span>
+                    <span t-if="this.splitStatusLabel" class="text-warning o_hw_split_status" t-out="this.splitStatusLabel"/>
+                    <span t-else="" class="text-success">Ready: each table gets its own order.</span>
+                </div>
+            </div>
+
             <!-- Closest suitable seating arrangements right now, best first (server ranked). -->
-            <div t-if="!this.state.loading" class="o_hw_arrangements px-3 py-2 border-bottom small">
+            <div t-if="!this.state.loading and !this.state.splitMode" class="o_hw_arrangements px-3 py-2 border-bottom small">
                 <div class="fw-bold mb-1">Recommended for a party of <t t-out="this.partySize"/></div>
                 <div t-if="!this.arrangements.length" class="o_hw_no_arrangement text-muted">
                     No table or combination of free tables can seat the whole party right now.
@@ -171,14 +239,18 @@
                     <div t-if="this.isOtherFloor(this.currentFloor)" class="o_hw_floor_note small text-muted mb-2">
                         The guest asked for another floor: these tables are shown for information only.
                     </div>
-                    <div t-if="!this.availableTables(this.currentFloor).length" class="o_hw_no_tables text-center text-muted pb-3">
+                    <div t-if="this.state.splitMode" class="o_hw_split_hint small text-muted mb-2">
+                        Tap a table to add it to the split or remove it.
+                    </div>
+                    <div t-elif="!this.availableTables(this.currentFloor).length" class="o_hw_no_tables text-center text-muted pb-3">
                         No free tables on this floor right now.
                     </div>
                     <div t-if="this.tablesOf(this.currentFloor).length" class="o_hw_table_grid">
                         <button t-foreach="this.tablesOf(this.currentFloor)" t-as="table" t-key="table.id"
                                 class="o_hw_table btn btn-outline-secondary d-flex flex-column align-items-center justify-content-center"
                                 t-att-class="{
-                                    'active btn-primary text-white': this.isSelected(table),
+                                    'active btn-primary text-white': this.isTableActive(table),
+                                    'o_hw_table_splittable': this.state.splitMode and this.isSplittable(table),
                                     'o_hw_table_match': this.status(table) === 'match',
                                     'o_hw_table_shared': this.status(table) === 'shared',
                                     'o_hw_table_small': this.status(table) === 'too_small',
@@ -189,9 +261,15 @@
                                 t-att-data-table="table.table_number"
                                 t-att-data-status="this.status(table)"
                                 t-att-title="this.reason(table)"
-                                t-att-disabled="!this.isPickable(table)"
-                                t-on-click="() => this.selectTable(table)">
+                                t-att-disabled="!this.isTableEnabled(table)"
+                                t-on-click="() => this.onTableClick(table)">
                             <span class="fs-3 fw-bold lh-1" t-out="table.table_number"/>
+                            <span t-if="this.state.splitMode and this.splitPart(table)" class="badge text-bg-light mt-1 o_hw_table_split_guests">
+                                <t t-out="this.splitPart(table).guests"/> of the group
+                            </span>
+                            <span t-elif="this.state.splitMode and this.isSplittable(table)" class="small o_hw_table_split_free">
+                                <t t-out="this.splitSeats(table)"/> free for the group
+                            </span>
                             <span class="small o_hw_table_seats">
                                 <i class="oi oi-fw" data-icon="group" aria-hidden="true"/>
                                 <t t-out="this.tableSeatsLabel(table) or table.seats"/>
@@ -207,7 +285,7 @@
                             <span t-if="table.hint and this.isPickable(table)" class="badge text-bg-info mt-1" title="Matches the guest's notes / tags">Suggested</span>
                         </button>
                     </div>
-                    <div t-if="this.selectedRows.length" class="o_hw_selection small mt-3 d-flex flex-wrap align-items-center gap-2">
+                    <div t-if="!this.state.splitMode and this.selectedRows.length" class="o_hw_selection small mt-3 d-flex flex-wrap align-items-center gap-2">
                         <span class="fw-bold" t-out="this.selectionLabel"/>
                         <span t-if="!this.selectionFits" class="text-warning">
                             Not enough seats yet: tap another free table on this floor to combine it.
@@ -231,6 +309,63 @@
                 <button class="btn btn-light btn-lg" t-on-click="() => this.props.close()">Back</button>
             </t>
         </Dialog>
+    </t>
+
+    <!-- Orders of one split group: open another part's order, or merge parts into this one. -->
+    <t t-name="hudson_pos_waitlist.WaitlistGroupOrders">
+        <Dialog size="'md'" title="this.title" bodyClass="'o_hudson_waitlist_group p-0'">
+            <div t-if="this.state.message" class="alert alert-warning rounded-0 mb-0 py-2 px-3" role="alert"
+                 t-out="this.state.message"/>
+            <div t-if="this.state.loading" class="text-center text-muted py-4">Loading the group...</div>
+            <t t-elif="this.state.group">
+                <div class="px-3 py-2 border-bottom small text-muted">
+                    Group of <t t-out="this.state.group.party_size"/> split across tables. Only this group's
+                    orders are listed: the other guests at these tables keep their own orders.
+                </div>
+                <ul class="list-unstyled m-0">
+                    <li t-foreach="this.parts" t-as="part" t-key="part.order_uuid"
+                        class="d-flex flex-wrap align-items-center gap-2 px-3 py-2 border-bottom o_hw_group_part"
+                        t-att-data-table="part.table_number">
+                        <input type="checkbox" class="form-check-input o_hw_group_select"
+                               t-att-checked="this.isSelected(part)"
+                               t-att-disabled="!this.canMerge(part)"
+                               t-on-change="() => this.toggle(part)"/>
+                        <span class="fw-bold">Table <t t-out="part.table_number"/></span>
+                        <span class="badge text-bg-light border">
+                            <i class="oi oi-fw" data-icon="group" aria-hidden="true"/>
+                            <t t-out="part.guests"/>
+                        </span>
+                        <span class="small" t-att-class="this.isCurrent(part) ? 'fw-bold text-primary' : 'text-muted'"
+                              t-out="this.stateLabel(part)"/>
+                        <span t-if="this.amount(part)" class="small ms-1" t-out="this.amount(part)"/>
+                        <button t-if="!this.isCurrent(part) and (this.isOpen(part) or part.order_state === false)"
+                                class="btn btn-sm btn-outline-secondary ms-auto o_hw_group_open"
+                                t-on-click="() => this.openPart(part)">Open</button>
+                    </li>
+                </ul>
+            </t>
+            <t t-set-slot="footer">
+                <button class="btn btn-primary btn-lg o_hw_group_merge"
+                        t-att-disabled="!this.state.selected.length or this.state.saving"
+                        t-on-click="() => this.merge()">
+                    Merge into Table <t t-out="this.currentPart?.table_number or ''"/>
+                </button>
+                <button class="btn btn-secondary btn-lg" t-att-disabled="this.state.loading or !this.state.group"
+                        t-on-click="() => this.selectAll()">Select all</button>
+                <button class="btn btn-light btn-lg" t-on-click="() => this.props.close()">Close</button>
+            </t>
+        </Dialog>
+    </t>
+
+    <!-- "Group Orders" on an order of a split group (in the order screen's "More" buttons). -->
+    <t t-name="hudson_pos_waitlist.ControlButtons" t-inherit="point_of_sale.ControlButtons" t-inherit-mode="extension">
+        <xpath expr="//t[@t-if='this.props.showRemainingButtons']/div/t[@name='o_pricelist_button']" position="before">
+            <t t-if="this.showWaitlistGroupOrders" t-call="point_of_sale.controlButton"
+               icon="'group'"
+               btnText.translate="Group Orders"
+               btnClasses="'o_hw_group_orders_button btn-secondary '"
+               onClick="() => this.openWaitlistGroupOrders()"/>
+        </xpath>
     </t>
 
     <t t-name="hudson_pos_waitlist.Navbar" t-inherit="point_of_sale.Navbar" t-inherit-mode="extension">

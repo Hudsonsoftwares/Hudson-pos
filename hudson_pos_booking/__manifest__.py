@@ -54,6 +54,9 @@
     },
     'post_init_hook': '_post_init_hook',
     'installable': True,
-    'auto_install': True,
+    # Installed automatically once POS Restaurant and Appointment (table booking) are both
+    # installed; the other dependencies (Self Order, Accounting, payment_demo, SMS) are pulled in.
+    # (True would wait for ALL dependencies, so it never triggered without payment_demo / sms.)
+    'auto_install': ['pos_restaurant', 'appointment'],
     'license': 'LGPL-3',
 }

@@ -21,7 +21,10 @@ from datetime import datetime, timedelta
 from math import ceil
 from statistics import median
 
-import phonenumbers
+try:
+    import phonenumbers
+except ImportError:  # server without the library: use the copy bundled in lib/
+    from odoo.addons.hudson_pos_waitlist.lib import phonenumbers
 import pytz
 
 from odoo import api, fields, models, _
@@ -69,6 +72,8 @@ _MATCH_RANK = {MATCH_OK: 0, MATCH_SHARED: 0, MATCH_TOO_SMALL: 2, MATCH_BUSY: 3, 
 # and the search for multi-table combinations visits at most this many candidate tables per
 # floor (the queue wait estimate replays many guests, it searches less).
 MAX_ARRANGEMENTS = 8
+# Split seatings (a party willing to share spread over several tables) suggested to the host.
+MAX_SPLIT_SUGGESTIONS = 3
 COMBO_SEARCH_NODES = 4000
 ESTIMATE_COMBO_SEARCH_NODES = 400
 # Spare seats of a table without a seat count (treated as big enough, but never a close fit).
@@ -109,9 +114,9 @@ _PHONE_ALLOWED_RE = re.compile(r'^\+?[0-9\s().\-]+$')
 # Country used for numbers typed without "+<country code>" when the guest's choice is
 # missing: the restaurant company's country, else this one.
 DEFAULT_PHONE_REGION = 'IN'
-# Extra rule kept from the review for India: a 10-digit mobile starting with 7, 8 or 9
+# Extra rule kept from the review for India: a 10-digit mobile starting with 6, 7, 8 or 9
 # (the phone library alone also accepts Indian landline formats).
-_INDIAN_MOBILE_RE = re.compile(r'^[789][0-9]{9}$')
+_INDIAN_MOBILE_RE = re.compile(r'^[6-9][0-9]{9}$')
 
 # Bus events sent on the POS config channel (pos.bus.mixin._notify).
 EVENT_CREATED = 'waitlist_created'
@@ -187,6 +192,11 @@ class PosWaitlistTag(models.Model):
              "Generated from the name when left empty; renaming a tag keeps its code.")
     sequence = fields.Integer(default=10)
     active = fields.Boolean(default=True)
+    company_id = fields.Many2one(
+        'res.company', string="Company", index=True,
+        default=lambda self: self.env.company,
+        help="Restaurant company whose Join Waitlist form offers this tag. "
+             "Empty = shared by every company.")
     floor_ids = fields.Many2many(
         'restaurant.floor', string="Suggested Floors",
         help="When a guest picks this tag, suitable free tables on these floors are suggested "
@@ -194,6 +204,23 @@ class PosWaitlistTag(models.Model):
              "choice always come first.")
 
     _code_unique = models.Constraint('unique (code)', 'Tag code must be unique.')
+
+    @api.model
+    def _company_domain(self, company):
+        """Tags offered to guests / hosts of ``company``: its own tags and the shared ones."""
+        return ['|', ('company_id', '=', False), ('company_id', '=', company.id)]
+
+    @api.constrains('company_id', 'floor_ids')
+    def _check_floor_company(self):
+        """restaurant.floor has no company_id: a company tag may only suggest floors used by a
+        POS of that company (floors not yet linked to any POS are allowed)."""
+        for tag in self.sudo().filtered('company_id'):
+            foreign = tag.floor_ids.filtered(
+                lambda f: f.pos_config_ids and tag.company_id not in f.pos_config_ids.company_id)
+            if foreign:
+                raise ValidationError(_(
+                    "Floor %(floor)s is not used by a Point of Sale of %(company)s.",
+                    floor=foreign[0].name, company=tag.company_id.name))
 
     @api.model
     def _unique_code(self, name):
@@ -304,13 +331,14 @@ class PosWaitlistEntry(models.Model):
         help="Floor of this POS the guest asked for. Empty = Any Floor (every active floor of the POS).")
     share_table = fields.Selection(SHARE_TABLE_SELECTION, string="Table Sharing",
                                    required=True, default='private')
-    tag_ids = fields.Many2many('pos.waitlist.tag', string="Tags")
+    tag_ids = fields.Many2many('pos.waitlist.tag', string="Tags", check_company=True)
     guest_note = fields.Text(
         string="Anything We Should Know",
         help="Free text the guest typed on the join form. Shown to the host as context when "
              "choosing a table; it never overrides party size or table availability.")
     partner_id = fields.Many2one(
         'res.partner', string="Customer", ondelete='set null', index='btree_not_null',
+        check_company=True,
         help="Customer created or reused (same mobile number) when the guest joined by QR.")
 
     config_id = fields.Many2one('pos.config', string="Point of Sale", required=True,
@@ -347,6 +375,13 @@ class PosWaitlistEntry(models.Model):
     shared_seating = fields.Boolean(
         string="Shared Table", readonly=True, copy=False,
         help="Seated at a table another party was already using (guest accepted to share).")
+    split_seating = fields.Boolean(
+        string="Split Group", readonly=True, copy=False,
+        help="The party (willing to share) was split across several tables, each part with its "
+             "own POS order. The host may merge those orders with the standard POS merge.")
+    seat_ids = fields.One2many(
+        'pos.waitlist.seat', 'entry_id', string="Split Seating", readonly=True, copy=False,
+        help="Where each part of a split group sits, how many guests, and its own POS order.")
 
     access_token = fields.Char(
         readonly=True, copy=False, groups='point_of_sale.group_pos_manager',
@@ -573,6 +608,24 @@ class PosWaitlistEntry(models.Model):
             if combos:
                 best = min(combos, key=lambda c: (c['seats'], len(c['table_ids']), c['floor_sequence']))
                 return best['table_ids'], False
+            if party['share'] and size >= 2:
+                # Last resort for a party willing to share: split across the free seats of
+                # several tables (free tables and seats left at shared ones), largest first.
+                candidates = sorted(
+                    ([r['id'], r['seats'] if r['id'] in pool else r['share_seats']]
+                     for r in rows.values() if r['floor_id'] in floors and r['seats']),
+                    key=lambda c: (-c[1], rows[c[0]]['table_number'] or 0, c[0]))
+                chosen, total = [], 0
+                for table_id, seats in candidates:
+                    if seats <= 0:
+                        continue
+                    chosen.append((table_id, seats))
+                    total += seats
+                    if total >= size:
+                        break
+                if total >= size and len(chosen) > 1:
+                    guests = self._split_allocation([s for _t, s in chosen], size)
+                    return [t for t, _s in chosen], dict(zip((t for t, _s in chosen), guests))
             return None
 
         def seat_everyone_possible(minute):
@@ -583,6 +636,17 @@ class PosWaitlistEntry(models.Model):
                 table_ids, shared = choice
                 estimates[party['key']] = minute
                 pending.remove(party)
+                if isinstance(shared, dict):
+                    # Split group: each part takes its guests' seats at its table.
+                    for table_id, guests in shared.items():
+                        row = rows[table_id]
+                        if table_id in pool:
+                            del pool[table_id]
+                            releases.append(table_id)
+                            row['share_seats'] = max(row['seats'] - guests, 0)
+                        else:
+                            row['share_seats'] -= guests
+                    continue
                 for table_id in table_ids:
                     row = rows[table_id]
                     if shared:
@@ -858,8 +922,13 @@ class PosWaitlistEntry(models.Model):
         if isinstance(tag_codes, str):
             tag_codes = [tag_codes]
         tag_codes = {c for c in tag_codes if isinstance(c, str) and c}
-        tags = self.env['pos.waitlist.tag'].sudo().search([('code', 'in', list(tag_codes))]) if tag_codes else \
-            self.env['pos.waitlist.tag']
+        Tag = self.env['pos.waitlist.tag']
+        tag_domain = [('code', 'in', list(tag_codes))]
+        if config:
+            # Only tags offered by this restaurant's company (or shared): another company's
+            # tag code posted by hand is refused like an unknown one.
+            tag_domain += Tag._company_domain(config.sudo().company_id)
+        tags = Tag.sudo().search(tag_domain) if tag_codes else Tag
         if len(tags) != len(tag_codes):
             errors.append(_("Please choose valid options."))
 
@@ -896,7 +965,7 @@ class PosWaitlistEntry(models.Model):
         Any country: ``country_code`` (ISO code from the form's country picker, else the
         restaurant's country) is used for numbers typed without "+<code>", and the number
         must be valid for its country (phone library rules). Indian numbers must also be a
-        10-digit mobile starting with 7, 8 or 9.
+        10-digit mobile starting with 6, 7, 8 or 9.
         """
         phone = ' '.join(str(raw_phone or '').split())
         if country_code and not phone_region(country_code):
@@ -909,7 +978,7 @@ class PosWaitlistEntry(models.Model):
             return phone, _("Please enter a valid phone number for the selected country.")
         if (phonenumbers.region_code_for_number(number) == 'IN'
                 and not _INDIAN_MOBILE_RE.match(str(number.national_number))):
-            return phone, _("Please enter a valid 10-digit Indian mobile number starting with 7, 8 or 9.")
+            return phone, _("Please enter a valid 10-digit Indian mobile number starting with 6, 7, 8 or 9.")
         return phonenumbers.format_number(number, phonenumbers.PhoneNumberFormat.INTERNATIONAL), None
 
     @api.model
@@ -971,7 +1040,8 @@ class PosWaitlistEntry(models.Model):
 
         A customer's phone matches whether it was recorded with its country code
         ("+91 98765 43210", "0091...") or nationally ("98765 43210", "098765 43210").
-        Only customers visible to the POS's company are reused. An existing customer is never
+        Only customers visible to the POS's company are reused; a new one belongs to that
+        company (one customer per mobile number and company). An existing customer is never
         renamed. Runs as superuser: the guest is anonymous and never sees the partner.
         """
         Partner = self.env['res.partner'].sudo().with_company(config.company_id)
@@ -997,7 +1067,11 @@ class PosWaitlistEntry(models.Model):
         row = self.env.cr.fetchone()
         if row:
             return Partner.browse(row[0])
-        return Partner.create({'name': guest_name, 'phone': phone})
+        # Created in the POS's company: the per-company lock above then covers every customer
+        # this join could create. A shared (company-less) customer would be visible to every
+        # company while only this company's lock is held, so two companies joining the same
+        # number at once could each create one.
+        return Partner.create({'name': guest_name, 'phone': phone, 'company_id': config.company_id.id})
 
     @api.model
     def _lock_customer_phone(self, company, phone_key):
@@ -1069,6 +1143,11 @@ class PosWaitlistEntry(models.Model):
         self.ensure_one()
         entry = self.sudo()
         Order = self.env['pos.order'].sudo()
+        if entry.split_seating:
+            # Split group: an open part order (e.g. the one the others were merged into), else
+            # the first part's order.
+            orders = entry._split_orders()
+            return orders.filtered(lambda o: o.state == 'draft')[:1] or orders[:1]
         if entry.pos_order_id:
             return entry.pos_order_id
         if entry.pos_order_uuid:
@@ -1098,18 +1177,95 @@ class PosWaitlistEntry(models.Model):
         entry = self.sudo()
         if entry.state != 'seated' or not entry.table_id or not entry.end_time:
             return False
+        if entry.split_seating:
+            # The group's visit lasts while any part's order is open (after a merge: the
+            # order the others were merged into); before any order exists, the table hold.
+            orders = entry._split_orders()
+            if orders:
+                return any(o.state == 'draft' for o in orders)
+            return entry.end_time >= fields.Datetime.now() - timedelta(minutes=TABLE_HOLD_MINUTES)
         order = entry._seating_order()
         if order:
             return order.state == 'draft'
         return entry.end_time >= fields.Datetime.now() - timedelta(minutes=TABLE_HOLD_MINUTES)
 
     def _tables_label(self):
-        """Table number(s) shown to the guest: ``3``, or ``"4 + 5"`` for combined tables."""
+        """Table number(s) shown to the guest: ``3``, ``"4 + 5"`` for combined tables, or
+        ``"1, 2, 3"`` for a split group (separate tables)."""
         self.ensure_one()
+        parts = self._split_parts()
+        if parts:
+            return ', '.join(str(n) for n in parts.table_id.mapped('table_number'))
         tables = self._seated_tables()
         if len(tables) == 1:
             return tables.table_number
         return ' + '.join(str(n) for n in tables.mapped('table_number'))
+
+    def _split_parts(self):
+        """Parts of a split group (main table first); empty for any other seating."""
+        self.ensure_one()
+        entry = self.sudo()
+        return entry.seat_ids.sorted(lambda p: (p.sequence, p.id)) if entry.split_seating else entry.seat_ids.browse()
+
+    def _split_orders(self):
+        """POS orders of the parts of a split group that reached the server (part order)."""
+        self.ensure_one()
+        orders = self.env['pos.order'].sudo()
+        for part in self._split_parts():
+            orders |= part._part_order()
+        return orders
+
+    def _table_seats(self):
+        """Total seats of the guest's table(s); 0 when any table has no seat count."""
+        self.ensure_one()
+        seats = self._seated_tables().mapped('seats')
+        return 0 if not seats or not all(seats) else sum(seats)
+
+    def _go_to_label(self):
+        """Where the guest should go, e.g. "Please go to Table 4." (split: every table)."""
+        self.ensure_one()
+        parts = self._split_parts()
+        if parts:
+            return _("Your group is split across Tables %s.", ', '.join(str(n) for n in parts.table_id.mapped('table_number')))
+        return _("Please go to Table %s.", self._tables_label())
+
+    def _seats_detail(self):
+        """Short seat line of the status page details, e.g. "6 total · 2 for your party (shared)"."""
+        self.ensure_one()
+        parts = self._split_parts()
+        if parts:
+            return ' · '.join(
+                _("Table %(table)s: %(guests)s of %(seats)s", table=p.table_id.table_number, guests=p.guests,
+                  seats=p.table_id.seats) if p.table_id.seats else
+                _("Table %(table)s: %(guests)s", table=p.table_id.table_number, guests=p.guests)
+                for p in parts)
+        seats = self._table_seats()
+        if not seats:
+            return ''
+        if self.shared_seating:
+            return _("%(seats)s total · %(party)s for your party (shared)", seats=seats, party=self.party_size)
+        return _("%s total", seats)
+
+    def _seats_label(self):
+        """Seat line shown to a seated guest, so a party at a shared table knows how many
+        of the table's seats are theirs (and nobody takes more than the table can hold)."""
+        self.ensure_one()
+        seats = self._table_seats()
+        party = self.party_size or 0
+        parts = self._split_parts()
+        if parts:
+            where = ', '.join(_("%(guests)s at Table %(table)s", guests=p.guests, table=p.table_id.table_number)
+                              for p in parts)
+            return _("Shared tables: %(where)s. Please use only your group's seats at each table; "
+                     "the other seats are for other guests.", where=where)
+        if self.shared_seating:
+            if seats:
+                return _("Shared table: %(seats)s seats in total. Please use %(party)s seat(s) for your party; "
+                         "the other seats are for other guests.", seats=seats, party=party)
+            return _("Shared table: please use %(party)s seat(s) for your party.", party=party)
+        if seats:
+            return _("%(seats)s seats at your table for your party of %(party)s.", seats=seats, party=party)
+        return ''
 
     def _floor_label(self):
         self.ensure_one()
@@ -1126,6 +1282,15 @@ class PosWaitlistEntry(models.Model):
             # Final Seated page: the assigned table, while the guest's order / seating is in
             # progress (shown once; tracking itself has ended).
             'table': self._tables_label() if seating_active else False,
+            'go_to_label': self._go_to_label() if seating_active else '',
+            # Seat count of that table and, at a shared table, how many seats are this party's.
+            'table_seats': self._table_seats() if seating_active else 0,
+            'shared_seating': bool(seating_active and self.shared_seating),
+            'seats_label': self._seats_label() if seating_active else '',
+            'seats_detail': self._seats_detail() if seating_active else '',
+            # Split group: where each part sits.
+            'split': [{'table': p.table_id.table_number, 'guests': p.guests, 'seats': p.table_id.seats}
+                      for p in self._split_parts()] if seating_active else [],
             'floor_pref': self._floor_label(),
             'share_table': dict(SHARE_TABLE_SELECTION)[self.share_table],
             'tags': self.tag_ids.mapped('name'),
@@ -1253,14 +1418,28 @@ class PosWaitlistEntry(models.Model):
 
         ``exclusive``: a waitlist guest who asked for a private table is seated there (order
         open or table hold). Nobody else is put on that table, even a guest willing to share.
+
+        Split groups (``split_seating``) are counted per part, not from their orders: each part
+        keeps its guests at its own table for the whole visit (``_seating_active``), also once
+        the host merged the group's orders into one (that order's guest count is the whole
+        group, on one table). So the other guests sharing those tables never see a part's
+        seats as free while the group is still there.
         """
         if not tables:
             return {}
         Order = self.env['pos.order'].sudo()
         Entry = self.sudo()
         busy = {}
+        split_parts = self.env['pos.waitlist.seat'].sudo().search([
+            ('table_id', 'in', tables.ids), ('entry_id.state', '=', 'seated'),
+            ('entry_id.split_seating', '=', True),
+        ])
+        split_entries = split_parts.entry_id
+        split_uuids = set(split_entries.seat_ids.mapped('pos_order_uuid')) - {False}
         orders = Order.search([('table_id', 'in', tables.ids), ('state', '=', 'draft')])
         for order in orders:
+            if order.uuid in split_uuids:
+                continue  # a split group's order: counted per part below
             info = busy.setdefault(order.table_id.id, {
                 'reason': _("Table %s has an open order.", order.table_id.table_number), 'guests': 0,
                 'since': order.create_date})
@@ -1286,7 +1465,21 @@ class PosWaitlistEntry(models.Model):
             ('state', '=', 'seated'), ('end_time', '>=', since),
             '|', ('table_id', 'in', tables.ids), ('table_ids', 'in', tables.ids),
         ])
+        for entry in split_entries:
+            if not entry._seating_active():
+                continue
+            for part in entry._split_parts():
+                if part.table_id not in tables:
+                    continue
+                info = busy.setdefault(part.table_id.id, {
+                    'reason': _("Table %(table)s: %(guests)s guests of %(token)s's group are seated here.",
+                                table=part.table_id.table_number, guests=part.guests, token=entry.token),
+                    'guests': 0, 'since': entry.end_time})
+                info['guests'] += part.guests
+                info['since'] = min(info['since'] or entry.end_time, entry.end_time)
         for hold in holds:
+            if hold.split_seating:
+                continue  # counted per part above
             if hold.table_id and hold._seating_order():
                 # The guest's own order is there now: counted with the draft orders. Extra
                 # tables of a combined seating are merged under the main one (left out of
@@ -1383,7 +1576,14 @@ class PosWaitlistEntry(models.Model):
                 elif share_table == 'share' and seats and guests and free_seats:
                     reason = _("%(reason)s Only %(free)s seats available for a party of %(party)s.",
                                reason=reason, free=free_seats, party=party_size)
+            # Seats this guest's group could take here if it is split across several tables
+            # (guests willing to share only): a free table's seats, or the seats still free at a
+            # table other guests are using (never a private party's table, never unknown seats).
+            split_seats = 0
+            if share_table == 'share' and seats:
+                split_seats = free_seats if busy else seats
             rows.append({
+                'split_seats': split_seats,
                 'id': table.id,
                 'table_number': table.table_number,
                 'floor_id': table.floor_id.id,
@@ -1400,24 +1600,35 @@ class PosWaitlistEntry(models.Model):
 
         arrangements = self._seating_arrangements(rows, party_size)
 
+        # A party willing to share may be split across several tables, but only when nothing
+        # seats the whole party together.
+        can_split = share_table == 'share' and party_size >= 2
+
         # The preferred floor, only when it can seat the party.
         preference_relaxed = False
         if preferred_floor:
             # Existing rule: a suitable table there, or (no single table fits anywhere) a
-            # combination of its tables.
+            # combination of its tables; else (nothing fits together anywhere) a split there.
             singles_fit = [a for a in arrangements if len(a['table_ids']) == 1]
-            if any(a['floor_id'] == preferred_floor.id for a in (singles_fit or arrangements)):
+            honour = any(a['floor_id'] == preferred_floor.id for a in (singles_fit or arrangements))
+            if not honour and not arrangements and can_split:
+                honour = bool(self._split_arrangements(
+                    [r for r in rows if r['floor_id'] == preferred_floor.id], party_size))
+            if honour:
                 for row in rows:
                     if row['floor_id'] != preferred_floor.id:
                         row['status'] = MATCH_OTHER_FLOOR
                         row['reason'] = _("Guest asked for %s.", preferred_floor.name)
+                        row['split_seats'] = 0  # a split stays on the floor the guest asked for
                 arrangements = [a for a in arrangements if a['floor_id'] == preferred_floor.id]
             else:
                 preference_relaxed = True
+        splits = self._split_arrangements(rows, party_size) if can_split and not arrangements else []
 
         for row in rows:
             row['selectable'] = row['status'] in SELECTABLE_MATCHES
             row['combinable'] = row['status'] in COMBINABLE_MATCHES
+            row['splittable'] = row['split_seats'] > 0
         # Best first: tables that seat the party (closest fit, own table, hints, floor / table
         # order), then tables only usable combined, then the ones that cannot be picked.
         rows.sort(key=lambda r: (_MATCH_RANK[r['status']],
@@ -1429,10 +1640,14 @@ class PosWaitlistEntry(models.Model):
         arrangements = arrangements[:MAX_ARRANGEMENTS]
         for rank, arrangement in enumerate(arrangements):
             arrangement['rank'] = rank
+        for rank, split in enumerate(splits):
+            split['rank'] = rank
         return {
             'tables': rows,
             'arrangements': arrangements,
             'combinations': [a for a in arrangements if len(a['table_ids']) > 1],
+            'splits': splits,
+            'can_split': can_split,
             'preference_relaxed': preference_relaxed,
         }
 
@@ -1576,6 +1791,92 @@ class PosWaitlistEntry(models.Model):
                 })
         return combinations
 
+    @api.model
+    def _split_allocation(self, available, party_size):
+        """Guests per table when ``party_size`` guests take seats at tables offering ``available``
+        seats each (``sum(available) >= party_size``): every table filled, then the extra seats
+        given back one at a time by the largest part, so the group is spread evenly
+        (8 guests on 4 + 3 + 3 seats -> 3 + 3 + 2, never 4 + 3 + 1)."""
+        parts = list(available)
+        extra = sum(parts) - party_size
+        while extra > 0:
+            # Largest part gives a seat back; on a tie the last table (the main table stays fullest).
+            index = max(range(len(parts)), key=lambda i: (parts[i], i))
+            parts[index] -= 1
+            extra -= 1
+        return parts
+
+    @api.model
+    def _split_arrangements(self, rows, party_size, max_nodes=COMBO_SEARCH_NODES):
+        """Ways to split a party willing to share across several tables right now, best first.
+
+        Uses each table's ``split_seats`` (free table: its seats; table other guests use: its
+        seats still free; never a private party's table or a table without a seat count).
+        Groups of 2+ tables whose seats reach the party, every table needed (minimal groups,
+        depth-first, largest first, at most ``max_nodes`` tables visited). Tables may be on
+        several floors only when ``rows`` allows it (the caller drops the other floors when the
+        guest's preferred floor is honoured).
+
+        Ranking: fewer tables, one floor before several, fewest spare seats, nearest tables,
+        floor order, table numbers. At most MAX_SPLIT_SUGGESTIONS are returned, each with the
+        suggested ``guests`` per table (``_split_allocation``); the host may change them.
+        """
+        party_size = max(int(party_size or 1), 1)
+        free = sorted((r for r in rows if r.get('split_seats', 0) > 0),
+                      key=lambda r: (-r['split_seats'], r['floor_sequence'] or 0, r['table_number'] or 0, r['id']))
+        remaining = [0] * (len(free) + 1)
+        for index in reversed(range(len(free))):
+            remaining[index] = remaining[index + 1] + free[index]['split_seats']
+        if remaining[0] < party_size:
+            return []
+        found, budget = [], [max_nodes]
+
+        def walk(start, chosen, total):
+            for index in range(start, len(free)):
+                if budget[0] <= 0 or total + remaining[index] < party_size:
+                    return
+                budget[0] -= 1
+                row = free[index]
+                if total + row['split_seats'] >= party_size:
+                    if chosen:  # one table alone is a normal (shared) seating, not a split
+                        found.append(chosen + [row])
+                    continue
+                walk(index + 1, chosen + [row], total + row['split_seats'])
+
+        walk(0, [], 0)
+        splits = []
+        for group in found:
+            group = sorted(group, key=lambda r: (r['floor_sequence'] or 0, r['table_number'] or 0, r['id']))
+            available = [r['split_seats'] for r in group]
+            floors = {r['floor_id'] for r in group}
+            total = sum(available)
+            splits.append({
+                'key': 'split-' + '-'.join(str(r['id']) for r in group),
+                'split': True,
+                'table_ids': [r['id'] for r in group],
+                'table_numbers': [r['table_number'] for r in group],
+                'floor_id': group[0]['floor_id'],
+                'floor_name': group[0]['floor_name'],
+                'floor_names': list(dict.fromkeys(r['floor_name'] for r in group)),
+                'available': available,
+                'occupied': [r['occupied'] for r in group],
+                'capacity': [r['seats'] for r in group],
+                'guests': self._split_allocation(available, party_size),
+                'seats': total,
+                'spare': total - party_size,
+                'shared': any(r['occupied'] for r in group),
+                'hint': all(r['hint'] for r in group),
+                '_key': (len(group), len(floors), total - party_size,
+                         self._arrangement_spread(group) if len(floors) == 1 else (2, 0),
+                         group[0]['floor_sequence'] or 0, [r['table_number'] or 0 for r in group],
+                         [r['id'] for r in group]),
+            })
+        splits.sort(key=lambda s: s['_key'])
+        splits = splits[:MAX_SPLIT_SUGGESTIONS]
+        for split in splits:
+            del split['_key']
+        return splits
+
     # Words too generic to point at one floor when they appear in a guest's note.
     _HINT_STOP_WORDS = frozenset({
         'floor', 'area', 'zone', 'section', 'room', 'hall', 'level', 'side', 'table', 'tables',
@@ -1641,6 +1942,10 @@ class PosWaitlistEntry(models.Model):
             'floors': [{'id': floor_id, 'name': name, 'sequence': seq} for seq, name, floor_id in floors],
             'arrangements': data['arrangements'],
             'combinations': data['combinations'],
+            # Party willing to share: split suggestions (only when nothing seats it together)
+            # and whether the host may build a split by hand.
+            'splits': data.get('splits', []),
+            'can_split': bool(entry and data.get('can_split')),
             'preferred_floor_id': entry.preferred_floor_id.id if entry else False,
             'preference_relaxed': data['preference_relaxed'],
             'party_size': entry.party_size if entry else 0,
@@ -1771,9 +2076,10 @@ class PosWaitlistEntry(models.Model):
 
         # The guest's own order: the POS opens a new order on the table with this uuid, so a
         # shared table keeps one order (and one bill) per party, never a combined one.
+        entry.sudo().seat_ids.unlink()  # parts of an earlier split seating (entry reopened)
         entry.write({'state': 'seated', 'table_id': main.id, 'table_ids': [fields.Command.set(tables.ids)],
                      'shared_seating': shared, 'pos_order_uuid': str(uuid.uuid4()),
-                     'pos_order_id': False})  # notifies every POS
+                     'pos_order_id': False, 'split_seating': False})  # notifies every POS
 
         merged = []
         extras = tables - main
@@ -1792,6 +2098,180 @@ class PosWaitlistEntry(models.Model):
         res = result(True, message, 'seated', main.id, shared, tables.ids, merged)
         res['order_uuid'] = entry.sudo().pos_order_uuid
         return res
+
+    @api.model
+    def pos_seat_guest_split(self, config_id, entry_id, expected_state, parts):
+        """Seat a waiting party willing to share across several tables (Waiting -> Seated).
+
+        ``parts`` is ``[{'table_id': int, 'guests': int}, ...]`` (the first part is the main
+        table): the host's split, usually the server's suggestion (``splits`` of
+        ``get_seatable_tables``), possibly changed by the host.
+
+        Same safety as ``pos_seat_guest``: the entry row is locked and must still be waiting,
+        every table row is locked in id order, and every part is re-checked now, under the
+        locks, against the guest (never trusted from the browser):
+
+        * only a party that accepted to share, at least 2 tables, one part per table;
+        * every part seats at least one guest and the parts add up to exactly the party;
+        * each table is one of this POS's tables with that many seats still free for this
+          group (``split_seats``: a free table, or the free seats at a table other guests use,
+          never a private party's table), on the guest's preferred floor when it is honoured.
+
+        Each part gets its own POS order uuid: the part's order never lands on, or is merged
+        into, the order of the other guests at that table. The tables are NOT merged (other
+        guests sit there). Returns the ``pos_seat_guest`` result plus ``split_parts``:
+        ``[{'table_id', 'table_number', 'guests', 'order_uuid'}]``.
+        """
+        config = self.env['pos.config'].browse(int(config_id)).exists()
+        if not config:
+            raise ValidationError(_("This Point of Sale no longer exists."))
+        config.check_access('read')
+        entry = self.browse(int(entry_id)).exists()
+
+        def result(ok, message, state, split_parts=None):
+            parts_out = split_parts or []
+            return {
+                'ok': ok, 'message': message, 'state': state,
+                'table_id': parts_out[0]['table_id'] if parts_out else False,
+                'table_ids': [p['table_id'] for p in parts_out],
+                'shared': bool(parts_out), 'split': bool(parts_out), 'split_parts': parts_out,
+                'merged_tables': [],
+                'order_uuid': parts_out[0]['order_uuid'] if parts_out else False,
+                'tables': self.get_seatable_tables(
+                    config.id, entry.id if entry and entry.config_id == config else False),
+                'queue': self.get_pos_queue(config.id),
+            }
+
+        if not entry or entry.config_id != config:
+            return result(False, _("This waitlist entry no longer exists."), False)
+        entry.check_access('write')
+
+        self.flush_model(['state'])
+        self.env.cr.execute(
+            "SELECT state FROM pos_waitlist_entry WHERE id = %s FOR UPDATE", (entry.id,))
+        current = self.env.cr.fetchone()[0]
+        entry.invalidate_recordset(['state'])
+        labels = dict(STATE_SELECTION)
+        if current != expected_state:
+            return result(False, _("%(token)s was already updated on another terminal: it is now %(state)s.",
+                                   token=entry.token, state=labels[current]), current)
+        if current != 'waiting':
+            return result(False, _("Only waiting guests can be seated (%(token)s is %(state)s).",
+                                   token=entry.token, state=labels[current]), current)
+        if entry.share_table != 'share':
+            return result(False, _("%s asked for a private table: the group cannot be split across tables.",
+                                   entry.token), current)
+
+        try:
+            wanted = [(int(p['table_id']), int(p['guests'])) for p in parts or []]
+        except (KeyError, TypeError, ValueError):
+            return result(False, _("This split is no longer valid. Choose the tables again."), current)
+        table_ids = [t for t, _g in wanted]
+        if len(wanted) < 2:
+            return result(False, _("Choose at least two tables to split the group."), current)
+        if len(set(table_ids)) != len(table_ids):
+            return result(False, _("Each table can appear only once in a split."), current)
+        if any(g < 1 for _t, g in wanted):
+            return result(False, _("Every table of a split must seat at least one guest."), current)
+        party = max(entry.party_size, 1)
+        total = sum(g for _t, g in wanted)
+        if total != party:
+            return result(False, _("The split seats %(total)s guests for a party of %(party)s: "
+                                   "adjust the guests per table.", total=total, party=party), current)
+
+        Table = self.env['restaurant.table'].sudo()
+        tables = Table.browse(table_ids)
+        if len(tables.exists()) != len(tables) or tables - self._seatable_tables(config):
+            return result(False, _("This table is no longer available on this Point of Sale."), current)
+        for locked_id in sorted(tables.ids):
+            self.env.cr.execute(
+                "UPDATE restaurant_table SET write_date = write_date WHERE id = %s", (locked_id,))
+        rows = {r['id']: r for r in entry._match_my_tables()}
+        for table_id, guests in wanted:
+            row = rows.get(table_id)
+            table = Table.browse(table_id)
+            if not row:
+                return result(False, _("This table is no longer available on this Point of Sale."), current)
+            if row['status'] == MATCH_OTHER_FLOOR:
+                return result(False, _("Table %(table)s: %(reason)s", table=table.table_number,
+                                       reason=row['reason']), current)
+            if row['split_seats'] < guests:
+                if not row['split_seats']:
+                    message = _("Table %(table)s has no free seats for this group. %(reason)s",
+                                table=table.table_number, reason=row['reason'])
+                else:
+                    message = _("Table %(table)s has only %(free)s seats free for this group, not %(guests)s.",
+                                table=table.table_number, free=row['split_seats'], guests=guests)
+                return result(False, message, current)
+
+        split_parts = [{'table_id': table_id, 'table_number': Table.browse(table_id).table_number,
+                        'guests': guests, 'order_uuid': str(uuid.uuid4())} for table_id, guests in wanted]
+        entry.sudo().seat_ids.unlink()  # parts of an earlier split seating (entry reopened)
+        entry.write({
+            'state': 'seated', 'table_id': table_ids[0], 'table_ids': [fields.Command.set(table_ids)],
+            'shared_seating': True, 'split_seating': True,
+            'pos_order_uuid': split_parts[0]['order_uuid'], 'pos_order_id': False,
+            'seat_ids': [
+                fields.Command.create({'sequence': index, 'table_id': p['table_id'], 'guests': p['guests'],
+                                       'pos_order_uuid': p['order_uuid']})
+                for index, p in enumerate(split_parts)],
+        })  # notifies every POS
+        where = ', '.join(_("%(guests)s at Table %(table)s", guests=p['guests'], table=p['table_number'])
+                          for p in split_parts)
+        return result(True, _("%(token)s seated as a split group: %(where)s.", token=entry.token, where=where),
+                      'seated', split_parts)
+
+    @api.model
+    def get_split_group(self, config_id, order_uuid):
+        """The split group an open POS order belongs to, for the POS "Group Orders" dialog (RPC).
+
+        Only that group's parts are returned (never the orders of other guests sharing those
+        tables), so the host can only open or merge this group's own orders. ``False`` when
+        the order is not part of a split group of this POS that is still at its tables.
+        """
+        config = self.env['pos.config'].browse(int(config_id))
+        config.check_access('read')
+        part = self.env['pos.waitlist.seat'].sudo().search([
+            ('pos_order_uuid', '=', order_uuid), ('entry_id.config_id', '=', config.id),
+            ('entry_id.split_seating', '=', True), ('entry_id.state', '=', 'seated'),
+        ], limit=1)
+        if not part:
+            # The order the others were merged into keeps its own uuid: still found above.
+            return False
+        entry = part.entry_id
+        if not entry._seating_active():
+            return False
+        result = []
+        for p in entry._split_parts():
+            order = p._part_order()
+            result.append({
+                'table_id': p.table_id.id,
+                'table_number': p.table_id.table_number,
+                'guests': p.guests,
+                'order_uuid': p.pos_order_uuid,
+                'order_state': order.state if order else False,  # False: not on the server yet
+            })
+        return {
+            'entry_id': entry.id,
+            'token': entry.token,
+            'guest_name': entry.guest_name,
+            'party_size': entry.party_size,
+            'partner_id': entry.partner_id.id or False,
+            'parts': result,
+        }
+
+    @api.model
+    def get_split_order_uuids(self, config_id):
+        """Order uuids of every split group of this POS still at its tables (RPC). The POS
+        shows its "Group Orders" button only on these orders."""
+        config = self.env['pos.config'].browse(int(config_id))
+        config.check_access('read')
+        entries = self.sudo().search([
+            ('config_id', '=', config.id), ('state', '=', 'seated'), ('split_seating', '=', True),
+            ('end_time', '>=', fields.Datetime.now() - timedelta(days=1)),
+        ])
+        return [uuid_ for entry in entries if entry._seating_active()
+                for uuid_ in entry._split_parts().mapped('pos_order_uuid') if uuid_]
 
     # ------------------------------------------------------------------
     # POS integration (data + events)
@@ -1829,6 +2309,8 @@ class PosWaitlistEntry(models.Model):
         entries = self.get_active_entries(config_id)
         return {
             'entries': entries,
+            # Orders of split groups still at their tables: the POS offers "Group Orders" there.
+            'split_order_uuids': self.get_split_order_uuids(config_id),
             'enabled': self.env['pos.config'].sudo().browse(config_id).enable_qr_self_join,
             'server_time': fields.Datetime.to_string(fields.Datetime.now()),
         }

@@ -30,6 +30,12 @@ const COMBINABLE = ["match", "too_small"];
  * A party larger than every free table can be seated at several free tables of one floor:
  * the server suggests a combination, and the host may also add tables one by one while the
  * selection is still too small. The server re-checks and merges them like the floor plan.
+ *
+ * Split group (party willing to share only): when nothing seats the whole party together, the
+ * picker opens in split mode with the server's suggested split (e.g. 2 + 3 + 3 over the free
+ * seats of three tables, some already used by other guests). The host may keep it, change the
+ * guests per table, or add / remove tables (each table up to its seats still free for this
+ * group). Every part gets its own order; the tables are not merged.
  */
 export class WaitlistTablePicker extends Component {
     static template = "hudson_pos_waitlist.WaitlistTablePicker";
@@ -52,6 +58,12 @@ export class WaitlistTablePicker extends Component {
             preferenceRelaxed: false,
             message: "",
             saving: false,
+            // Split group (party willing to share)
+            canSplit: false,
+            splits: [], // server suggested splits, best first
+            splitMode: false,
+            splitTouched: false, // the host chose the mode: refreshes do not switch it back
+            split: [], // [{table_id, guests}] in the host's order, the first part is the main table
         });
         onWillStart(() => this.refresh());
     }
@@ -224,7 +236,156 @@ export class WaitlistTablePicker extends Component {
     }
 
     get canConfirm() {
+        if (this.state.splitMode) {
+            return this.splitFits && !this.state.saving && this.stillWaiting;
+        }
         return this.selectionFits && !this.state.saving && this.stillWaiting;
+    }
+
+    // ------------------------------------------------------------------
+    // Split group
+    // ------------------------------------------------------------------
+    /** Seats this group can take at the table in a split (server), 0 when not usable. */
+    splitSeats(row) {
+        if (!row || !row.split_seats) {
+            return 0;
+        }
+        // A free table with an unsynced order on this terminal: its guests are unknown here.
+        if (this.status(row) === "busy" && row.status !== "busy") {
+            return 0;
+        }
+        return row.split_seats;
+    }
+
+    isSplittable(row) {
+        return this.splitSeats(row) > 0;
+    }
+
+    splitPart(row) {
+        return this.state.split.find((p) => p.table_id === row.id);
+    }
+
+    get splitRows() {
+        return this.state.split
+            .map((p) => ({ part: p, row: this.state.matches[p.table_id] }))
+            .filter((x) => x.row);
+    }
+
+    get splitTotal() {
+        return this.state.split.reduce((sum, p) => sum + p.guests, 0);
+    }
+
+    get splitRemaining() {
+        return this.partySize - this.splitTotal;
+    }
+
+    /** Two tables or more, every part within its free seats, exactly the whole party. */
+    get splitFits() {
+        const rows = this.splitRows;
+        return (
+            rows.length >= 2 &&
+            rows.length === this.state.split.length &&
+            rows.every(({ part, row }) => part.guests >= 1 && part.guests <= this.splitSeats(row)) &&
+            this.splitTotal === this.partySize
+        );
+    }
+
+    get splitStatusLabel() {
+        const remaining = this.splitRemaining;
+        if (this.state.split.length < 2) {
+            return _t("Choose at least two tables.");
+        }
+        if (remaining > 0) {
+            return _t("%s guest(s) still to place: add a table or raise a count.", remaining);
+        }
+        if (remaining < 0) {
+            return _t("%s guest(s) too many: lower a count.", -remaining);
+        }
+        return "";
+    }
+
+    splitTitle(split) {
+        return split.table_numbers
+            .map((n, i) => _t("%(guests)s at Table %(table)s", { guests: split.guests[i], table: n }))
+            .join(" · ");
+    }
+
+    splitDetail(split) {
+        const floors = split.floor_names?.length > 1 ? " · " + split.floor_names.join(" + ") : "";
+        return (
+            _t("%(parts)s free · Total: %(total)s free", {
+                parts: split.available.join(" + "),
+                total: split.seats,
+            }) + floors
+        );
+    }
+
+    isSplitSelected(split) {
+        const current = this.state.split;
+        return (
+            this.state.splitMode &&
+            current.length === split.table_ids.length &&
+            split.table_ids.every((id, i) => current.some((p) => p.table_id === id && p.guests === split.guests[i]))
+        );
+    }
+
+    selectSplit(split) {
+        this.state.split = split.table_ids.map((id, i) => ({ table_id: id, guests: split.guests[i] }));
+        this.state.floorId = split.floor_id;
+        this.state.message = "";
+    }
+
+    setSplitMode(on) {
+        this.state.splitMode = on;
+        this.state.splitTouched = true;
+        this.state.message = "";
+        if (on && !this.state.split.length && this.state.splits.length) {
+            this.selectSplit(this.state.splits[0]);
+        }
+    }
+
+    /** Tap a table in split mode: add it (with as many guests as still fit) or remove it. */
+    toggleSplitTable(row) {
+        if (this.splitPart(row)) {
+            this.state.split = this.state.split.filter((p) => p.table_id !== row.id);
+            return;
+        }
+        if (!this.isSplittable(row)) {
+            this.state.message = this.reason(row) || _t("Table %s has no free seats for this group.", row.table_number);
+            return;
+        }
+        this.state.message = "";
+        const guests = Math.max(1, Math.min(this.splitSeats(row), this.splitRemaining));
+        this.state.split = [...this.state.split, { table_id: row.id, guests }];
+    }
+
+    changeSplitGuests(tableId, delta) {
+        const part = this.state.split.find((p) => p.table_id === tableId);
+        const row = this.state.matches[tableId];
+        if (!part || !row) {
+            return;
+        }
+        part.guests = Math.max(1, Math.min(this.splitSeats(row), part.guests + delta));
+    }
+
+    removeSplitPart(tableId) {
+        this.state.split = this.state.split.filter((p) => p.table_id !== tableId);
+    }
+
+    onTableClick(row) {
+        if (this.state.splitMode) {
+            this.toggleSplitTable(row);
+        } else {
+            this.selectTable(row);
+        }
+    }
+
+    isTableEnabled(row) {
+        return this.state.splitMode ? this.isSplittable(row) || Boolean(this.splitPart(row)) : this.isPickable(row);
+    }
+
+    isTableActive(row) {
+        return this.state.splitMode ? Boolean(this.splitPart(row)) : this.isSelected(row);
     }
 
     get selectionLabel() {
@@ -316,6 +477,23 @@ export class WaitlistTablePicker extends Component {
         this.state.preferenceRelaxed = Boolean(data?.preference_relaxed);
         // Drop selected tables that are gone or can no longer be picked.
         this.state.selected = this.state.selected.filter((id) => this.isPickable(matches[id]));
+        this.state.canSplit = Boolean(data?.can_split);
+        this.state.splits = data?.splits || [];
+        // Split parts whose table is gone / full now: dropped, the others capped to the seats left.
+        this.state.split = this.state.split
+            .filter((p) => this.isSplittable(matches[p.table_id]))
+            .map((p) => ({ ...p, guests: Math.min(p.guests, this.splitSeats(matches[p.table_id])) }));
+        if (!this.state.canSplit) {
+            this.state.splitMode = false;
+            this.state.split = [];
+        } else if (!this.state.splitTouched) {
+            // Nothing seats the whole party together but a split does: start with it.
+            const splitOnly = !this.arrangements.length && this.state.splits.length > 0;
+            this.state.splitMode = splitOnly;
+            if (splitOnly && !this.state.split.length) {
+                this.selectSplit(this.state.splits[0]);
+            }
+        }
     }
 
     async refresh() {
@@ -331,6 +509,13 @@ export class WaitlistTablePicker extends Component {
     }
 
     _pickDefaultFloor() {
+        if (this.state.splitMode) {
+            const first = this.state.matches[this.state.split[0]?.table_id];
+            if (first) {
+                this.state.floorId = first.floor_id;
+                return;
+            }
+        }
         if (this.state.floorId && this.availableCount(this.currentFloor)) {
             return;
         }
@@ -346,8 +531,9 @@ export class WaitlistTablePicker extends Component {
 
     selectFloor(floor) {
         this.state.floorId = floor.id;
-        // A combination never spans floors.
-        if (this.selectedRows.some((r) => r.floor_id !== floor.id)) {
+        // A combination never spans floors (a split may: the server allows it only when the
+        // guest has no honoured floor preference).
+        if (!this.state.splitMode && this.selectedRows.some((r) => r.floor_id !== floor.id)) {
             this.state.selected = [];
         }
     }
@@ -387,7 +573,43 @@ export class WaitlistTablePicker extends Component {
         this.state.selected = [];
     }
 
+    async confirmSplit(openOrder) {
+        if (!this.splitFits || this.state.saving || !this.stillWaiting) {
+            this.state.message = this.splitStatusLabel || this.state.message;
+            return;
+        }
+        this.state.saving = true;
+        let result;
+        try {
+            result = await this.pos.seatWaitlistSplit(this.props.entry, this.state.split);
+        } catch (error) {
+            this.state.message =
+                error?.data?.message || _t("The group could not be seated. Check the connection and try again.");
+            await this.refresh();
+            return;
+        } finally {
+            this.state.saving = false;
+        }
+        if (result.ok) {
+            this.props.close();
+            this.props.onSeated({ openOrder, tableId: result.table_id, tableIds: result.table_ids });
+            // Every part needs its own order now (opening a shared table later from the floor
+            // plan would show the other party's order); "Seat Only" just does not open it.
+            await this.pos.openWaitlistSplit(result, this.props.entry, openOrder);
+            return;
+        }
+        if (result.state !== "waiting") {
+            this.props.close();
+            return;
+        }
+        this.state.message = result.message;
+        this._applyTables(result.tables);
+    }
+
     async confirm(openOrder) {
+        if (this.state.splitMode) {
+            return this.confirmSplit(openOrder);
+        }
         const rows = this.selectedRows;
         if (!rows.length || this.state.saving || !this.stillWaiting) {
             return;

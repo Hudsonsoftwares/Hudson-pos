@@ -22,8 +22,9 @@ class PosConfig(models.Model):
 
     enable_qr_self_join = fields.Boolean(
         string="Enable QR Self Join",
-        default=False,
-        help="Let guests scan a QR code at the entrance to open this restaurant's waitlist page.",
+        default=True,
+        help="Let guests scan a QR code at the entrance to open this restaurant's waitlist page. "
+             "On by default: the QR code is generated as soon as it is enabled.",
     )
     waitlist_token = fields.Char(
         string="Waitlist Token",
@@ -135,7 +136,22 @@ class PosConfig(models.Model):
         for vals in vals_list:
             if not vals.get('waitlist_token'):
                 vals['waitlist_token'] = self._generate_waitlist_token()
-        return super().create(vals_list)
+        configs = super().create(vals_list)
+        # QR Self Join is on by default: the QR code is ready to download / print right away.
+        configs._ensure_qr_code()
+        return configs
+
+    def write(self, vals):
+        res = super().write(vals)
+        if vals.get('enable_qr_self_join'):
+            self._ensure_qr_code()
+        return res
+
+    def _ensure_qr_code(self):
+        """Generate the QR image of every enabled POS that has none yet (never regenerates)."""
+        missing = self.filtered(lambda c: c.enable_qr_self_join and not c.qr_code_image)
+        if missing:
+            missing._generate_qr_code()
 
     # ------------------------------------------------------------------
     # POS frontend: keep waitlist data out of the cashier session payload

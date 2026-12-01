@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Hudson POS Waitlist - QR Self Join',
-    'version': '20.0.1.11.0',
+    'version': '20.0.1.14.0',
     'category': 'Point of Sale',
     'summary': 'QR Self Join: guests join the restaurant waitlist from their phone and track their place',
     'description': """
 Hudson POS Waitlist - QR Self Join
 ==================================
 Phase 1 - QR access
-- "Enable QR Self Join" checkbox per POS (Settings page and POS form).
+- "Enable QR Self Join" checkbox per POS (Settings page and POS form), on by default: new POS and
+  every POS present when the module is installed get it enabled with their QR code generated.
 - Read-only QR Join URL built from Odoo's web.base.url + a permanent random POS token
   (no database name, internal IDs or hard-coded hosts).
 - Generate / Download / Print the QR code. Regenerating never changes the token.
@@ -83,11 +84,18 @@ Phase 8 - Closed visits, customers, shared tables
 - Guests sharing a table each get their own POS order (uuid issued at seating, kept separate
   from the table's other orders at sync): separate bills, paid independently.
 - A private waitlist seating keeps its whole table; shareable seatings report the remaining seats.
+
+Phase 9 - Multi-company
+- Waitlist tags have an optional company (empty = shared): each restaurant's Join Waitlist form
+  only offers its own company's tags and the shared ones; suggested floors must belong to that company.
+- An entry's customer and tags must belong to its POS's company (or be shared).
+- New QR customers are created in the POS's company, so the per-company lock covers them.
+- Back-office Waitlist views only reload for changes in the companies they are working in.
+- Find My Place rate limit counted per restaurant and IP.
     """,
     'author': 'Hudson Group',
     'website': 'https://hudsongrouponline.com',
     'license': 'LGPL-3',
-    'external_dependencies': {'python': ['phonenumbers']},
     'depends': [
         'point_of_sale',
         'pos_restaurant',
@@ -108,6 +116,7 @@ Phase 8 - Closed visits, customers, shared tables
             'hudson_pos_waitlist/static/src/pos/waitlist_store.js',
             'hudson_pos_waitlist/static/src/pos/waitlist_table_picker.js',
             'hudson_pos_waitlist/static/src/pos/waitlist_panel.js',
+            'hudson_pos_waitlist/static/src/pos/waitlist_group_orders.js',
             'hudson_pos_waitlist/static/src/pos/waitlist_panel.xml',
             'hudson_pos_waitlist/static/src/pos/navbar_patch.js',
         ],
@@ -122,5 +131,7 @@ Phase 8 - Closed visits, customers, shared tables
     'post_init_hook': '_post_init_hook',
     'installable': True,
     'application': False,
-    'auto_install': False,
+    # Installed automatically with POS Restaurant: QR Self Join is available (and enabled) in every
+    # new database without installing anything by hand.
+    'auto_install': True,
 }

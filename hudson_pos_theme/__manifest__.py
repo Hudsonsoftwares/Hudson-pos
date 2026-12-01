@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'POS Theme & Floor Decor',
-    'version': '20.0.1.0.2',
+    'version': '20.0.1.0.4',
     'category': 'Sales/Point of Sale',
     'summary': 'Touch polish, table status colours, and restaurant floor plan decor library for POS',
     'description': """
@@ -34,6 +34,8 @@ Auto-installs automatically whenever Point of Sale Restaurant is installed.
             'hudson_pos_theme/static/src/xml/floor_table_status.xml',
             'hudson_pos_theme/static/src/js/add_decor_popup.js',
             'hudson_pos_theme/static/src/xml/add_decor_popup.xml',
+            # Restaurant-only POS tweaks (moved from hudson_pos_actions, which no longer needs Restaurant).
+            'hudson_pos_theme/static/src/xml/restaurant_control_buttons.xml',
         ],
     },
     'installable': True,

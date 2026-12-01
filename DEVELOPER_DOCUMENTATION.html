@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Hudson POS Suite - Developer Documentation</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script>
+    document.addEventListener("DOMContentLoaded", function() {
+        mermaid.initialize({
+            startOnLoad: true,
+            theme: 'neutral',
+            securityLevel: 'loose',
+            flowchart: { htmlLabels: true, curve: 'basis' }
+        });
+    });
+</script>
+<style>
+@page {
+    size: A4;
+    margin: 20mm 15mm 20mm 15mm;
+    @bottom-right {
+        content: counter(page);
+    }
+}
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 10pt;
+    line-height: 1.6;
+    color: #1f2328;
+    background: #ffffff;
+    margin: 0;
+    padding: 0;
+}
+.cover-page {
+    text-align: center;
+    padding-top: 100px;
+    padding-bottom: 80px;
+    page-break-after: always;
+    break-after: page;
+}
+.cover-title {
+    font-size: 28pt;
+    font-weight: 800;
+    color: #0f172a;
+    margin-bottom: 12px;
+}
+.cover-subtitle {
+    font-size: 14pt;
+    color: #475569;
+    margin-bottom: 40px;
+}
+.cover-badge {
+    display: inline-block;
+    padding: 6px 14px;
+    font-size: 9pt;
+    font-weight: 600;
+    background: #e2e8f0;
+    color: #334155;
+    border-radius: 20px;
+    margin: 4px;
+}
+.cover-meta {
+    margin-top: 80px;
+    font-size: 9.5pt;
+    color: #64748b;
+    line-height: 1.9;
+}
+h1 {
+    font-size: 18pt;
+    color: #0f172a;
+    border-bottom: 2px solid #e2e8f0;
+    padding-bottom: 6px;
+    margin-top: 36px;
+    page-break-after: avoid;
+    break-after: avoid;
+}
+h2 {
+    font-size: 14pt;
+    color: #1e293b;
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 4px;
+    margin-top: 28px;
+    page-break-after: avoid;
+    break-after: avoid;
+}
+h3 {
+    font-size: 11.5pt;
+    color: #334155;
+    margin-top: 20px;
+    page-break-after: avoid;
+    break-after: avoid;
+}
+p, li {
+    color: #334155;
+}
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 9pt;
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+th, td {
+    border: 1px solid #cbd5e1;
+    padding: 7px 10px;
+    text-align: left;
+    vertical-align: top;
+}
+th {
+    background-color: #f1f5f9;
+    font-weight: 600;
+    color: #0f172a;
+}
+tr:nth-child(even) {
+    background-color: #f8fafc;
+}
+pre, code {
+    font-family: Consolas, "Liberation Mono", Menlo, Courier, monospace;
+    font-size: 8.5pt;
+}
+code {
+    background: #f1f5f9;
+    padding: 2px 4px;
+    border-radius: 4px;
+    color: #0f172a;
+    border: 1px solid #e2e8f0;
+}
+pre {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 10px;
+    overflow-x: auto;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+pre code {
+    background: transparent;
+    border: none;
+    padding: 0;
+}
+.alert-box {
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+.mermaid {
+    text-align: center;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 14px;
+    margin: 16px 0;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    font-size: 8.5pt;
+}
+.mermaid svg {
+    max-width: 100% !important;
+    height: auto !important;
+}
+blockquote {
+    border-left: 4px solid #cbd5e1;
+    margin: 14px 0;
+    padding: 6px 14px;
+    color: #475569;
+    background: #f8fafc;
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+hr {
+    border: none;
+    border-top: 1px solid #e2e8f0;
+    margin: 28px 0;
+}
+a {
+    color: #2563eb;
+    text-decoration: none;
+}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.codehilite .hll { background-color: #ffffcc }
+.codehilite { background: #f8f8f8; }
+.codehilite .c { color: #3D7B7B; font-style: italic } /* Comment */
+.codehilite .err { border: 1px solid #F00 } /* Error */
+.codehilite .k { color: #008000; font-weight: bold } /* Keyword */
+.codehilite .o { color: #666 } /* Operator */
+.codehilite .ch { color: #3D7B7B; font-style: italic } /* Comment.Hashbang */
+.codehilite .cm { color: #3D7B7B; font-style: italic } /* Comment.Multiline */
+.codehilite .cp { color: #9C6500 } /* Comment.Preproc */
+.codehilite .cpf { color: #3D7B7B; font-style: italic } /* Comment.PreprocFile */
+.codehilite .c1 { color: #3D7B7B; font-style: italic } /* Comment.Single */
+.codehilite .cs { color: #3D7B7B; font-style: italic } /* Comment.Special */
+.codehilite .gd { color: #A00000 } /* Generic.Deleted */
+.codehilite .ge { font-style: italic } /* Generic.Emph */
+.codehilite .ges { font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.codehilite .gr { color: #E40000 } /* Generic.Error */
+.codehilite .gh { color: #000080; font-weight: bold } /* Generic.Heading */
+.codehilite .gi { color: #008400 } /* Generic.Inserted */
+.codehilite .go { color: #717171 } /* Generic.Output */
+.codehilite .gp { color: #000080; font-weight: bold } /* Generic.Prompt */
+.codehilite .gs { font-weight: bold } /* Generic.Strong */
+.codehilite .gu { color: #800080; font-weight: bold } /* Generic.Subheading */
+.codehilite .gt { color: #04D } /* Generic.Traceback */
+.codehilite .kc { color: #008000; font-weight: bold } /* Keyword.Constant */
+.codehilite .kd { color: #008000; font-weight: bold } /* Keyword.Declaration */
+.codehilite .kn { color: #008000; font-weight: bold } /* Keyword.Namespace */
+.codehilite .kp { color: #008000 } /* Keyword.Pseudo */
+.codehilite .kr { color: #008000; font-weight: bold } /* Keyword.Reserved */
+.codehilite .kt { color: #B00040 } /* Keyword.Type */
+.codehilite .m { color: #666 } /* Literal.Number */
+.codehilite .s { color: #BA2121 } /* Literal.String */
+.codehilite .na { color: #687822 } /* Name.Attribute */
+.codehilite .nb { color: #008000 } /* Name.Builtin */
+.codehilite .nc { color: #00F; font-weight: bold } /* Name.Class */
+.codehilite .no { color: #800 } /* Name.Constant */
+.codehilite .nd { color: #A2F } /* Name.Decorator */
+.codehilite .ni { color: #717171; font-weight: bold } /* Name.Entity */
+.codehilite .ne { color: #CB3F38; font-weight: bold } /* Name.Exception */
+.codehilite .nf { color: #00F } /* Name.Function */
+.codehilite .nl { color: #767600 } /* Name.Label */
+.codehilite .nn { color: #00F; font-weight: bold } /* Name.Namespace */
+.codehilite .nt { color: #008000; font-weight: bold } /* Name.Tag */
+.codehilite .nv { color: #19177C } /* Name.Variable */
+.codehilite .ow { color: #A2F; font-weight: bold } /* Operator.Word */
+.codehilite .w { color: #BBB } /* Text.Whitespace */
+.codehilite .mb { color: #666 } /* Literal.Number.Bin */
+.codehilite .mf { color: #666 } /* Literal.Number.Float */
+.codehilite .mh { color: #666 } /* Literal.Number.Hex */
+.codehilite .mi { color: #666 } /* Literal.Number.Integer */
+.codehilite .mo { color: #666 } /* Literal.Number.Oct */
+.codehilite .sa { color: #BA2121 } /* Literal.String.Affix */
+.codehilite .sb { color: #BA2121 } /* Literal.String.Backtick */
+.codehilite .sc { color: #BA2121 } /* Literal.String.Char */
+.codehilite .dl { color: #BA2121 } /* Literal.String.Delimiter */
+.codehilite .sd { color: #BA2121; font-style: italic } /* Literal.String.Doc */
+.codehilite .s2 { color: #BA2121 } /* Literal.String.Double */
+.codehilite .se { color: #AA5D1F; font-weight: bold } /* Literal.String.Escape */
+.codehilite .sh { color: #BA2121 } /* Literal.String.Heredoc */
+.codehilite .si { color: #A45A77; font-weight: bold } /* Literal.String.Interpol */
+.codehilite .sx { color: #008000 } /* Literal.String.Other */
+.codehilite .sr { color: #A45A77 } /* Literal.String.Regex */
+.codehilite .s1 { color: #BA2121 } /* Literal.String.Single */
+.codehilite .ss { color: #19177C } /* Literal.String.Symbol */
+.codehilite .bp { color: #008000 } /* Name.Builtin.Pseudo */
+.codehilite .fm { color: #00F } /* Name.Function.Magic */
+.codehilite .vc { color: #19177C } /* Name.Variable.Class */
+.codehilite .vg { color: #19177C } /* Name.Variable.Global */
+.codehilite .vi { color: #19177C } /* Name.Variable.Instance */
+.codehilite .vm { color: #19177C } /* Name.Variable.Magic */
+.codehilite .il { color: #666 } /* Literal.Number.Integer.Long */
+</style>
+</head>
+<body>
+<div class="cover-page">
+    <div class="cover-title">Hudson POS Suite</div>
+    <div class="cover-subtitle">Developer Architecture &amp; Technical Reference Manual</div>
+    <div>
+        <span class="cover-badge">Odoo 20.0 Enterprise &amp; Community Bridge</span>
+        <span class="cover-badge">POS Table Booking Bridge</span>
+        <span class="cover-badge">QR Virtual Waitlist</span>
+        <span class="cover-badge">Progressive Demo Data Engine</span>
+    </div>
+    <div class="cover-meta">
+        <strong>Author:</strong> Hudson Software Solutions<br>
+        <strong>Scope:</strong> Backend ORM Models, Concurrency Locking, OWL POS Patches, Dynamic Autoloading<br>
+        <strong>Modules:</strong> hudson_pos_booking &bull; hudson_pos_waitlist &bull; hudson_pos_demo_data &bull; hudson_kitchen_display<br>
+        <strong>Date:</strong> November 2026
+    </div>
+</div>
+
+<div class="doc-content">
+<h1 id="hudson-pos-suite-developer-architecture-technical-reference">Hudson POS Suite: Developer Architecture &amp; Technical Reference</h1>
+<p><strong>Version:</strong> Odoo 20.0 Community / Custom Suite<br />
+<strong>Author:</strong> Hudson Software Solutions<br />
+<strong>Document Scope:</strong> Full Technical Developer Documentation for Custom Modules (<code>hudson_pos_booking</code>, <code>hudson_pos_waitlist</code>, <code>hudson_pos_demo_data</code>, <code>hudson_kitchen_display</code>, <code>hudson_pos_actions</code>, <code>hudson_pos_theme</code>), with an in-depth focus on the Non-Destructive Demo Data Engine.</p>
+<hr />
+<h2 id="table-of-contents">Table of Contents</h2>
+<ol>
+<li><a href="#1-system-overview--suite-architecture">System Overview &amp; Suite Architecture</a></li>
+<li><a href="#2-module-deep-dives">Module Deep Dives</a></li>
+<li><a href="#21-hudson_pos_booking-pos-table-booking-bridge">2.1 hudson_pos_booking (POS Table Booking Bridge)</a></li>
+<li><a href="#22-hudson_pos_waitlist-qr-self-join-virtual-queue">2.2 hudson_pos_waitlist (QR Self-Join Virtual Queue)</a></li>
+<li><a href="#23-hudson_kitchen_display-custom-kds">2.3 hudson_kitchen_display (Custom KDS)</a></li>
+<li><a href="#24-hudson_pos_actions--hudson_pos_theme-ui-polish--debranding">2.4 hudson_pos_actions &amp; hudson_pos_theme (UI Polish &amp; Debranding)</a></li>
+<li><a href="#3-the-demo-data-creation-architecture-hudson_pos_demo_data">The Demo Data Creation Architecture (<code>hudson_pos_demo_data</code>)</a></li>
+<li><a href="#31-the-engineering-problem-why-standard-demo-data-fails">3.1 The Engineering Problem: Why Standard Demo Data Fails</a></li>
+<li><a href="#32-non-destructive-data-guard-demo_guardpy">3.2 Non-Destructive Data Guard (<code>demo_guard.py</code>)</a></li>
+<li><a href="#33-probe-based-progressive-autoloader-demo_autoloaderpy">3.3 Probe-Based Progressive Autoloader (<code>demo_autoloader.py</code>)</a></li>
+<li><a href="#34-asynchronous-worker-queue--timeout-prevention">3.4 Asynchronous Worker Queue &amp; Timeout Prevention</a></li>
+<li><a href="#35-clean-teardown--mail-notification-purging">3.5 Clean Teardown &amp; Mail Notification Purging</a></li>
+<li><a href="#36-developer-tutorial-authoring-a-new-demo-suite">3.6 Developer Tutorial: Authoring a New Demo Suite</a></li>
+<li><a href="#4-pos-frontend--owl-2-component-architecture">POS Frontend &amp; OWL 2 Component Architecture</a></li>
+<li><a href="#41-gantt--timeline-booking-screen-bookingscreen">4.1 Gantt &amp; Timeline Booking Screen (<code>BookingScreen</code>)</a></li>
+<li><a href="#42-real-time-floor-plan-badges--table-status-rings">4.2 Real-time Floor Plan Badges &amp; Table Status Rings</a></li>
+<li><a href="#43-interactive-waitlist-panel--smart-table-picker">4.3 Interactive Waitlist Panel &amp; Smart Table Picker</a></li>
+<li><a href="#44-websocket--bus-notification-architecture">4.4 WebSocket / Bus Notification Architecture</a></li>
+<li><a href="#5-concurrency-row-locking--high-volume-data-integrity">Concurrency, Row Locking &amp; High-Volume Data Integrity</a></li>
+<li><a href="#51-safe-queue-numbering-select--for-update">5.1 Safe Queue Numbering (<code>SELECT ... FOR UPDATE</code>)</a></li>
+<li><a href="#52-multi-terminal-seating-collision-prevention">5.2 Multi-Terminal Seating Collision Prevention</a></li>
+<li><a href="#53-customer-partner-deduplication-locks">5.3 Customer Partner Deduplication Locks</a></li>
+<li><a href="#6-dynamic-wait-time-calculation-engine">Dynamic Wait Time Calculation Engine</a></li>
+<li><a href="#7-database-migrations-hooks--windows-environment-caveats">Database Migrations, Hooks &amp; Windows Environment Caveats</a></li>
+<li><a href="#8-automated-testing--verification">Automated Testing &amp; Verification</a></li>
+</ol>
+<hr />
+<h2 id="1-system-overview-suite-architecture">1. System Overview &amp; Suite Architecture</h2>
+<p>The Hudson POS Suite is an enterprise-grade restaurant and hospitality solution extending Odoo 20. It bridges online bookings, walk-in virtual waitlists, kitchen preparation workflows, and live floor plan operations into a seamless ecosystem.</p>
+<div class="mermaid">
+graph TD
+    subgraph Frontend Guest Access
+        WebBooking["Online Table Booking<br/>/appointment/*"]
+        QRWaitlist["Mobile QR Self-Join<br/>/waitlist/join/:token"]
+        GuestStatus["Live Queue Tracking<br/>/waitlist/s/:access_token"]
+    end
+
+    subgraph Core Bridge Modules
+        BookingBridge["hudson_pos_booking<br/>Table Booking Bridge"]
+        WaitlistModule["hudson_pos_waitlist<br/>Virtual Queue Engine"]
+        KDS["hudson_kitchen_display<br/>Kitchen Display System"]
+    end
+
+    subgraph POS Terminal and OWL UI
+        POSFloorPlan["POS Floor Plan<br/>Live Badges and Decor"]
+        POSBookingScreen["POS Booking Screen<br/>Gantt and Timeline"]
+        POSWaitlistModal["POS Waitlist Panel<br/>and Table Picker"]
+    end
+
+    subgraph Data and Polish Layer
+        DemoData["hudson_pos_demo_data<br/>Progressive Demo Engine"]
+        ActionsDebrand["hudson_pos_actions<br/>5-Col Actions and Debranding"]
+        ThemeDecor["hudson_pos_theme<br/>Touch Polish and Floor Decor"]
+    end
+
+    WebBooking --> BookingBridge
+    QRWaitlist --> WaitlistModule
+    GuestStatus --> WaitlistModule
+
+    BookingBridge <--> POSBookingScreen
+    BookingBridge <--> POSFloorPlan
+    WaitlistModule <--> POSWaitlistModal
+    WaitlistModule <--> POSFloorPlan
+
+    POSFloorPlan --> KDS
+    ActionsDebrand --> POSFloorPlan
+    ThemeDecor --> POSFloorPlan
+    DemoData -.-> BookingBridge
+    DemoData -.-> WaitlistModule
+    DemoData -.-> KDS
+</div>
+
+<h3 id="module-matrix-dependencies">Module Matrix &amp; Dependencies</h3>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Technical Name</th>
+<th>Dependencies</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>POS Table Booking Bridge</strong></td>
+<td><code>hudson_pos_booking</code></td>
+<td><code>pos_restaurant</code>, <code>appointment</code>, <code>pos_self_order</code>, <code>account</code>, <code>payment_demo</code>, <code>sms</code></td>
+<td>Connects stock Appointment module to POS Restaurant without modifying core Appointment code.</td>
+</tr>
+<tr>
+<td><strong>POS Waitlist - QR Self Join</strong></td>
+<td><code>hudson_pos_waitlist</code></td>
+<td><code>point_of_sale</code>, <code>pos_restaurant</code></td>
+<td>Enables mobile QR self-registration, queue tracking, POS host seating, and dynamic wait times.</td>
+</tr>
+<tr>
+<td><strong>POS Demo Data Engine</strong></td>
+<td><code>hudson_pos_demo_data</code></td>
+<td><code>base</code> (Only!)</td>
+<td>Non-destructive, probe-based automated demo data creation for 35+ Odoo applications.</td>
+</tr>
+<tr>
+<td><strong>Kitchen Display System</strong></td>
+<td><code>hudson_kitchen_display</code></td>
+<td><code>point_of_sale</code>, <code>pos_restaurant</code>, <code>pos_self_order</code>, <code>pos_online_payment_self_order</code></td>
+<td>Community KDS replicating Enterprise Preparation Display with multi-screen routing &amp; timers.</td>
+</tr>
+<tr>
+<td><strong>POS Actions Menu</strong></td>
+<td><code>hudson_pos_actions</code></td>
+<td><code>point_of_sale</code>, <code>pos_sale</code></td>
+<td>5-column action menu, persistent customer notes, and complete Odoo debranding.</td>
+</tr>
+<tr>
+<td><strong>POS Theme &amp; Floor Decor</strong></td>
+<td><code>hudson_pos_theme</code></td>
+<td><code>point_of_sale</code>, <code>pos_restaurant</code></td>
+<td>48px touch targets, floor decor library (furniture, plants, outdoor grill), table status rings.</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="2-module-deep-dives">2. Module Deep Dives</h2>
+<h3 id="21-hudson_pos_booking-pos-table-booking-bridge">2.1 hudson_pos_booking (POS Table Booking Bridge)</h3>
+<h4 id="architecture-concept">Architecture Concept</h4>
+<p>The module acts as a non-invasive bridge. Stock Odoo <code>appointment</code> models (<code>appointment.type</code>, <code>appointment.resource</code>, <code>appointment.booking</code>) remain pristine upstream, while table mapping, celebration workflows, pre-orders, and POS synchronization are inherited via clean extension patterns.</p>
+<h4 id="key-models-extensions">Key Models &amp; Extensions</h4>
+<ul>
+<li><strong><code>appointment.booking</code></strong> (<code>models/appointment_booking.py</code>):</li>
+<li>Extends <code>appointment.booking</code> with <code>pos.load.mixin</code> to allow POS direct synchronization.</li>
+<li>Adds state <code>'checked_out'</code> with clean datetime constraint adjustments:
+    <code>python
+    def action_check_out(self):
+        now = fields.Datetime.now()
+        for booking in self:
+            vals = {'state': 'checked_out'}
+            if booking.start_datetime and booking.start_datetime &gt;= now:
+                vals['end_datetime'] = booking.start_datetime + timedelta(minutes=1)
+            elif booking.end_datetime and booking.end_datetime &gt; now:
+                vals['end_datetime'] = now
+            booking.write(vals)</code></li>
+<li>Introduces direct relations: <code>pos_config_id</code>, <code>pos_order_ids</code> (<code>One2many</code> to <code>pos.order</code>), <code>table_ids</code> (<code>Many2many</code> to <code>restaurant.table</code>), and pre-order lines <code>preorder_line_ids</code>.</li>
+<li><strong><code>appointment.booking.event</code></strong> (<code>models/appointment_booking_event.py</code>):</li>
+<li>Manages celebration categories (Birthdays, Anniversaries, Achievements).</li>
+<li>Stores celebrant details and anniversary date for automated yearly wishing crons.</li>
+<li><strong><code>restaurant.table</code></strong> (<code>models/restaurant_table.py</code>):</li>
+<li>Computes <code>has_active_booking</code>, <code>upcoming_booking_name</code>, and <code>upcoming_booking_time</code>.</li>
+<li>Maps restaurant tables directly into <code>appointment.resource</code> records with capacity definitions.</li>
+<li><strong><code>pos.order</code></strong> (<code>models/pos_order.py</code>):</li>
+<li>Links orders to <code>booking_id</code>.</li>
+<li>Automatically loads pre-ordered food items from <code>appointment.booking.preorder.line</code> directly into the open POS order ticket upon table check-in.</li>
+</ul>
+<h4 id="key-web-controllers">Key Web Controllers</h4>
+<ul>
+<li><code>/pos/ui/&lt;config_id&gt;</code>: Bootstraps booking presets and active reservations into the POS session context.</li>
+<li><code>/appointment/&lt;model("appointment.type"):appointment_type&gt;/submit</code>: Custom website booking endpoint supporting phone-first guest registration, celebration questionnaire parsing, and immediate resource assignment.</li>
+</ul>
+<hr />
+<h3 id="22-hudson_pos_waitlist-qr-self-join-virtual-queue">2.2 hudson_pos_waitlist (QR Self-Join Virtual Queue)</h3>
+<h4 id="architecture-concept_1">Architecture Concept</h4>
+<p>A guest-facing virtual queue system combined with a host-facing POS control panel. The lifecycle ensures guest tracking ends gracefully once seated, while multi-terminal concurrency is enforced via database-level serialization.</p>
+<div class="mermaid">
+stateDiagram-v2
+    [*] --> Waiting: Guest scans QR / Host creates entry
+    Waiting --> Seated: Host seats guest at table (Row-locked)
+    Waiting --> Cancelled: Guest or host cancels
+    Waiting --> Left: Guest leaves queue
+    Waiting --> NoShow: Host marks No-Show
+    Seated --> [*]: Order paid and Table released
+    Cancelled --> [*]
+    Left --> [*]
+    NoShow --> [*]
+</div>
+
+<h4 id="key-models">Key Models</h4>
+<ul>
+<li><strong><code>pos.waitlist.entry</code></strong> (<code>models/pos_waitlist_entry.py</code>):</li>
+<li>Core states: <code>waiting</code>, <code>seated</code>, <code>cancelled</code>, <code>left</code>, <code>no_show</code>.</li>
+<li>Generates secure URLs via <code>access_token = fields.Char(default=lambda: secrets.token_urlsafe(16), readonly=True)</code>.</li>
+<li>Tracks party size, seating preference (indoor, patio, booth), dietary tags, and dynamic estimated wait time.</li>
+<li><strong><code>pos.waitlist.counter</code></strong>:</li>
+<li>Implements daily sequential numbering (<code>W-001</code>, <code>W-002</code>) isolated per POS configuration and date.</li>
+<li><strong><code>pos.waitlist.partner_lock</code></strong>:</li>
+<li>Dedicated row-lock table used to serialize concurrent customer creation by phone number.</li>
+</ul>
+<h4 id="key-endpoints-controllersmainpy">Key Endpoints (<code>controllers/main.py</code>)</h4>
+<ul>
+<li><code>GET /waitlist/join/&lt;restaurant_token&gt;</code>: Renders the mobile guest registration form.</li>
+<li><code>POST /waitlist/join/&lt;restaurant_token&gt;</code>: Validates guest input, creates/updates <code>res.partner</code>, issues daily queue number, and sets a secure tracking cookie.</li>
+<li><code>GET /waitlist/s/&lt;access_token&gt;</code>: Mobile live tracking screen displaying formatted wait times, sound/vibration alert toggles, and status updates.</li>
+<li><code>GET /waitlist/s/&lt;access_token&gt;/json</code>: Polling endpoint returning live JSON status (returns HTTP 410 Gone once the visit is closed).</li>
+<li><code>POST /waitlist/join/&lt;restaurant_token&gt;/find</code>: "Find My Place" endpoint to recover existing waitlist sessions on new browsers with IP-based rate limiting.</li>
+</ul>
+<hr />
+<h3 id="23-hudson_kitchen_display-custom-kds">2.3 hudson_kitchen_display (Custom KDS)</h3>
+<h4 id="purpose-capabilities">Purpose &amp; Capabilities</h4>
+<p>Replaces Odoo Enterprise Preparation Display for Community installations:
+- Configurable screens mapped to specific POS shops and product categories (e.g., Hot Kitchen, Cold Prep, Bar Station).
+- Custom stage progression (<code>To Cook</code> &rarr; <code>Ready</code> &rarr; <code>Completed</code>) with configurable "Late" warning thresholds (e.g., alert after 15 minutes).
+- Sound alerts via HTML5 Web Audio API on new incoming orders.
+- Push updates over Odoo <code>bus.bus</code> with automatic client polling fallback.
+- Real-time preparation duration auditing (<code>pos.preparation.time.report</code>).</p>
+<hr />
+<h3 id="24-hudson_pos_actions-hudson_pos_theme-ui-polish-debranding">2.4 hudson_pos_actions &amp; hudson_pos_theme (UI Polish &amp; Debranding)</h3>
+<h4 id="features">Features</h4>
+<ul>
+<li><strong>5-Column Action Modal (<code>hudson_pos_actions</code>)</strong>: Re-engineers POS action buttons into a clean, modern grid.</li>
+<li><strong>Customer Note Backend Persistence</strong>: Ensures order and line notes persist seamlessly across POS reloads and invoice printouts.</li>
+<li><strong>Complete Debranding</strong>:</li>
+<li>Strips all "Odoo" references, logos, and links from customer displays, receipts, loading screens, and modal dialogues.</li>
+<li><strong>Touch Targets &amp; Decor (<code>hudson_pos_theme</code>)</strong>:</li>
+<li>Standardizes 48px touch targets for rapid touch-screen use.</li>
+<li>Adds interactive floor plan furniture library ("Add Decor"): reception desks, waiting lounge sofas, bar counters, water fountains, and outdoor live BBQ grills.</li>
+<li>Visual table rings depicting real-time status: Free (green), Occupied (blue), Unsent items to kitchen (orange), Reserved (purple).</li>
+</ul>
+<hr />
+<h2 id="3-the-demo-data-creation-architecture-hudson_pos_demo_data">3. The Demo Data Creation Architecture (<code>hudson_pos_demo_data</code>)</h2>
+<p>The demo data engine (<code>hudson_pos_demo_data</code>) is one of the most sophisticated subsystems in the repository. It creates rich, realistic demo data across 35+ functional business domains without using fragile standard XML demo loaders.</p>
+<div class="mermaid">
+flowchart TD
+    Install["Module Installed / Registry Updated"] --> PostInitHook["_post_init_hook / _register_hook"]
+    PostInitHook --> CheckProbes["Probe Evaluation Engine<br/>demo_autoloader.py"]
+    CheckProbes --> CalcDelta{"New Probes Available?"}
+    CalcDelta -- No --> Idle["No Action Required"]
+    CalcDelta -- Yes --> QueueSuites["Enqueue Eligible Suites in ir.config_parameter"]
+    QueueSuites --> TriggerCron["Trigger Asynchronous Cron<br/>ir_cron_load_demo_queue"]
+    TriggerCron --> WorkerLoop["Cron Worker Execution Loop"]
+    WorkerLoop --> GuardWrap["Wrap in protect_existing"]
+    GuardWrap --> ExecSuite["Execute Suite Function"]
+    ExecSuite --> CommitTx["Commit Per Suite Transaction"]
+    CommitTx --> PurgeMails["_purge_queued_mails"]
+    PurgeMails --> NextSuite{"More Suites in Queue?"}
+    NextSuite -- Yes --> WorkerLoop
+    NextSuite -- No --> SaveState["Update autoload_state Probes"]
+</div>
+
+<hr />
+<h3 id="31-the-engineering-problem-why-standard-demo-data-fails">3.1 The Engineering Problem: Why Standard Demo Data Fails</h3>
+<p>In standard Odoo development, demo data suffers from severe systemic limitations:
+1. <strong>Destructive Overwrites:</strong> Standard <code>&lt;record&gt;</code> XML with <code>noupdate="0"</code> or <code>mode="init"</code> re-applies hardcoded values during module upgrades, destroying user modifications.
+2. <strong>Hard Dependency Coupling:</strong> If demo data for POS references CRM or Events, the module manifest must explicitly depend on <code>crm</code> and <code>event</code>. This bloats module dependencies and prevents modular deployments.
+3. <strong>HTTP Worker Timeouts (502 Bad Gateway):</strong> Loading dozens of products, floor plans, manufacturing orders, and accounting entries in a single synchronous install request takes 80–180 seconds. Reverse proxies (Nginx) and Odoo worker timers (<code>limit_time_real</code>) terminate the worker, rolling back the database.
+4. <strong>Email Queue Poisoning:</strong> Generating demo leads, tickets, and sales orders automatically fires automated mail templates (<code>mail.mail</code>), sending unintended test emails to real administrators.</p>
+<p><code>hudson_pos_demo_data</code> completely solves all four problems.</p>
+<hr />
+<h3 id="32-non-destructive-data-guard-demo_guardpy">3.2 Non-Destructive Data Guard (<code>demo_guard.py</code>)</h3>
+<p>The Guard system guarantees that demo data generation <strong>never deletes, resets, or overwrites pre-existing data</strong>.</p>
+<h4 id="how-it-works">How It Works</h4>
+<p>Before any suite runs, it activates the context manager <code>protect_existing(env)</code>:</p>
+<div class="codehilite"><pre><span></span><code><span class="nd">@contextlib</span><span class="o">.</span><span class="n">contextmanager</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">protect_existing</span><span class="p">(</span><span class="n">env</span><span class="p">):</span>
+    <span class="n">run_start</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">()</span>
+    <span class="n">state</span> <span class="o">=</span> <span class="n">_GuardState</span><span class="p">(</span><span class="n">env</span><span class="p">,</span> <span class="n">run_start</span><span class="p">)</span>
+    <span class="n">token</span> <span class="o">=</span> <span class="n">_GUARD</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">_patch_orm</span><span class="p">(</span><span class="n">state</span><span class="p">):</span>
+            <span class="k">yield</span> <span class="n">state</span>
+    <span class="k">finally</span><span class="p">:</span>
+        <span class="n">_GUARD</span><span class="o">.</span><span class="n">reset</span><span class="p">(</span><span class="n">token</span><span class="p">)</span>
+</code></pre></div>
+
+<h4 id="the-_guardstate-logic">The <code>_GuardState</code> Logic</h4>
+<ol>
+<li><strong>Pre-Existing Record Identification:</strong><br />
+   A record is identified as pre-existing if its <code>create_date</code> is older than <code>run_start</code>:
+   <code>python
+   def preexisting(self, records):
+       records.env.cr.execute(
+           f'SELECT id FROM "{records._table}" WHERE id = ANY(%s) AND create_date &lt; %s',
+           (ids, self.run_start))
+       return records.browse([row[0] for row in records.env.cr.fetchall()])</code></li>
+<li><strong>Selective Write Filtering (<code>allowed_vals</code>):</strong><br />
+   If demo code attempts to write to a pre-existing record, the write is intercepted:</li>
+<li><strong>Fields added in the current upgrade:</strong> Allowed (because they did not exist previously, so no user data is overwritten).</li>
+<li><strong>Additive Many2many links (<code>Command.link</code> on user groups or companies):</strong> Allowed (expands permissions without stripping existing rights).</li>
+<li><strong>Pre-existing scalar fields (e.g. changing an existing name, email, or price):</strong> <strong>Silently dropped and logged.</strong></li>
+<li><strong>Unlink Prevention:</strong><br />
+<code>unlink()</code> called by demo code on pre-existing records is completely blocked.</li>
+</ol>
+<hr />
+<h3 id="33-probe-based-progressive-autoloader-demo_autoloaderpy">3.3 Probe-Based Progressive Autoloader (<code>demo_autoloader.py</code>)</h3>
+<p>The autoloader decouples demo suites from module manifests using a dynamic <strong>Probe System</strong>.</p>
+<h4 id="probe-grammar">Probe Grammar</h4>
+<p>A suite declares <code>requires</code> (mandatory probes) and <code>probes</code> (optional feature probes):
+- <code>'model.name'</code> &rarr; Model exists in the active registry.
+- <code>'model.name/field_name'</code> &rarr; Model exists and possesses that specific field.
+- <code>'module:technical_name'</code> &rarr; Module is installed and initialized in <code>env.registry._init_modules</code>.
+- <code>'@pos_core'</code> &rarr; Base Point of Sale engine is ready.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">_probe_available</span><span class="p">(</span><span class="n">env</span><span class="p">,</span> <span class="n">probe</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">probe</span> <span class="o">==</span> <span class="n">POS_CORE</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">all</span><span class="p">(</span><span class="n">m</span> <span class="ow">in</span> <span class="n">env</span><span class="o">.</span><span class="n">registry</span><span class="o">.</span><span class="n">_init_modules</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">POS_CORE_MODULES</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">probe</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s1">'module:'</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">probe</span><span class="p">[</span><span class="mi">7</span><span class="p">:]</span> <span class="ow">in</span> <span class="n">env</span><span class="o">.</span><span class="n">registry</span><span class="o">.</span><span class="n">_init_modules</span>
+    <span class="n">model</span><span class="p">,</span> <span class="n">_sep</span><span class="p">,</span> <span class="n">field</span> <span class="o">=</span> <span class="n">probe</span><span class="o">.</span><span class="n">partition</span><span class="p">(</span><span class="s1">'/'</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">model</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">env</span><span class="o">.</span><span class="n">registry</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="k">return</span> <span class="ow">not</span> <span class="n">field</span> <span class="ow">or</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">env</span><span class="p">[</span><span class="n">model</span><span class="p">]</span><span class="o">.</span><span class="n">_fields</span>
+</code></pre></div>
+
+<h4 id="progressive-re-hydration-via-_register_hook">Progressive Re-Hydration via <code>_register_hook</code></h4>
+<p>Whenever Odoo rebuilds its registry (e.g., an administrator installs <code>elearning</code> days after <code>hudson_pos_demo_data</code> was installed), <code>_register_hook</code> detects the delta:
+$$\Delta_{\text{probes}} = \text{Available Probes} \setminus \text{Recorded Saved Probes}$$
+Any suite that requires or utilizes the newly available probes is automatically enqueued and executed.</p>
+<hr />
+<h3 id="34-asynchronous-worker-queue-timeout-prevention">3.4 Asynchronous Worker Queue &amp; Timeout Prevention</h3>
+<p>To prevent HTTP request timeouts and 502 Bad Gateway errors during database initialization:
+1. <code>_post_init_hook</code> registers multi-company records and enqueues all eligible suites in <code>ir.config_parameter</code> under key <code>hudson_pos_demo_data.autoload_queue</code>.
+2. The scheduled action <code>ir_cron_load_demo_queue</code> is triggered.
+3. The cron executes each suite in its <strong>own isolated database transaction</strong> (<code>env.cr.commit()</code>).
+4. If a suite crashes or a worker restarts, <code>attempts</code> counters track retries (<code>MAX_ATTEMPTS = 3</code>). Unstable suites are skipped without halting the remaining queue.</p>
+<hr />
+<h3 id="35-clean-teardown-mail-notification-purging">3.5 Clean Teardown &amp; Mail Notification Purging</h3>
+<h4 id="mail-queue-purging-_purge_queued_mails">Mail Queue Purging (<code>_purge_queued_mails</code>)</h4>
+<p>Demo data creation frequently triggers business logic that queues notifications (welcome emails, lead assignments, approval requests). The autoloader captures the maximum ID from <code>mail_mail</code> before execution and immediately unlinks any queued mail records generated by the suite:</p>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">_purge_queued_mails</span><span class="p">(</span><span class="n">env</span><span class="p">,</span> <span class="n">last_mail_id</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">last_mail_id</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="s1">'mail.mail'</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">env</span><span class="o">.</span><span class="n">registry</span><span class="p">:</span>
+        <span class="k">return</span>
+    <span class="k">with</span> <span class="n">env</span><span class="o">.</span><span class="n">cr</span><span class="o">.</span><span class="n">savepoint</span><span class="p">():</span>
+        <span class="n">queued</span> <span class="o">=</span> <span class="n">env</span><span class="p">[</span><span class="s1">'mail.mail'</span><span class="p">]</span><span class="o">.</span><span class="n">sudo</span><span class="p">()</span><span class="o">.</span><span class="n">search</span><span class="p">([</span>
+            <span class="p">(</span><span class="s1">'id'</span><span class="p">,</span> <span class="s1">'&gt;'</span><span class="p">,</span> <span class="n">last_mail_id</span><span class="p">),</span> <span class="p">(</span><span class="s1">'state'</span><span class="p">,</span> <span class="s1">'in'</span><span class="p">,</span> <span class="p">(</span><span class="s1">'outgoing'</span><span class="p">,</span> <span class="s1">'exception'</span><span class="p">)),</span>
+        <span class="p">])</span>
+        <span class="k">if</span> <span class="n">queued</span><span class="p">:</span>
+            <span class="n">queued</span><span class="o">.</span><span class="n">unlink</span><span class="p">()</span>
+</code></pre></div>
+
+<h4 id="deterministic-record-binding-_bind-_ref">Deterministic Record Binding (<code>_bind</code> &amp; <code>_ref</code>)</h4>
+<p>All demo records are bound to explicit XML IDs via <code>ir.model.data</code> (<code>noupdate=True</code>). On module uninstall, <code>_uninstall_hook</code> calls <code>clear_pos_demo_data(env)</code> to delete all demo records cleanly by their XML ID references.</p>
+<hr />
+<h3 id="36-developer-tutorial-authoring-a-new-demo-suite">3.6 Developer Tutorial: Authoring a New Demo Suite</h3>
+<p>Follow these steps to add a new demo suite (e.g., <code>demo_bar_cocktails_suite.py</code>):</p>
+<h4 id="step-1-create-the-suite-file">Step 1: Create the Suite File</h4>
+<p>Create <code>hudson_pos_demo_data/models/demo_bar_cocktails_suite.py</code>:</p>
+<div class="codehilite"><pre><span></span><code><span class="c1"># -*- coding: utf-8 -*-</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">odoo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Command</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.demo_guard</span><span class="w"> </span><span class="kn">import</span> <span class="n">protect_existing</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.demo_company_setup_suite</span><span class="w"> </span><span class="kn">import</span> <span class="n">_ref</span><span class="p">,</span> <span class="n">_bind</span><span class="p">,</span> <span class="n">_get_or_create</span>
+
+<span class="n">_logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>
+<span class="n">MODULE</span> <span class="o">=</span> <span class="s1">'hudson_pos_demo_data'</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">load_bar_cocktails_suite_demo_data</span><span class="p">(</span><span class="n">env</span><span class="p">,</span> <span class="n">pos_config_ids</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Generates cocktail products, bar recipes, and station routing."""</span>
+    <span class="k">with</span> <span class="n">protect_existing</span><span class="p">(</span><span class="n">env</span><span class="p">):</span>
+        <span class="n">_logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Hudson Demo: Loading Bar Cocktails Suite..."</span><span class="p">)</span>
+
+        <span class="c1"># 1. Lookup Category</span>
+        <span class="n">drink_cat</span> <span class="o">=</span> <span class="n">_ref</span><span class="p">(</span><span class="n">env</span><span class="p">,</span> <span class="s1">'pos_category_drinks'</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">drink_cat</span><span class="p">:</span>
+            <span class="k">return</span>
+
+        <span class="c1"># 2. Create Cocktail Product idempotently</span>
+        <span class="n">cocktail</span> <span class="o">=</span> <span class="n">_get_or_create</span><span class="p">(</span><span class="n">env</span><span class="p">,</span> <span class="s1">'product_mojito'</span><span class="p">,</span> <span class="s1">'product.product'</span><span class="p">,</span> <span class="p">{</span>
+            <span class="s1">'name'</span><span class="p">:</span> <span class="s1">'Classic Cuban Mojito'</span><span class="p">,</span>
+            <span class="s1">'available_in_pos'</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+            <span class="s1">'pos_categ_ids'</span><span class="p">:</span> <span class="p">[</span><span class="n">Command</span><span class="o">.</span><span class="n">link</span><span class="p">(</span><span class="n">drink_cat</span><span class="o">.</span><span class="n">id</span><span class="p">)],</span>
+            <span class="s1">'list_price'</span><span class="p">:</span> <span class="mf">12.50</span><span class="p">,</span>
+            <span class="s1">'type'</span><span class="p">:</span> <span class="s1">'consu'</span><span class="p">,</span>
+        <span class="p">})</span>
+        <span class="n">_logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Hudson Demo: Bar Cocktails loaded successfully."</span><span class="p">)</span>
+</code></pre></div>
+
+<h4 id="step-2-register-the-suite-in-demo_autoloaderpy">Step 2: Register the Suite in <code>demo_autoloader.py</code></h4>
+<p>Add the entry into <code>SUITES</code> in <code>hudson_pos_demo_data/models/demo_autoloader.py</code>:</p>
+<div class="codehilite"><pre><span></span><code>    <span class="p">(</span><span class="s1">'bar_cocktails'</span><span class="p">,</span> <span class="s1">'demo_bar_cocktails_suite'</span><span class="p">,</span> <span class="s1">'load_bar_cocktails_suite_demo_data'</span><span class="p">,</span>
+     <span class="p">(</span><span class="s1">'product.product'</span><span class="p">,</span> <span class="s1">'pos.category'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'module:pos_restaurant'</span><span class="p">,</span> <span class="s1">'mrp.bom'</span><span class="p">)),</span>
+</code></pre></div>
+
+<p><em>Note: The suite will now automatically run as soon as <code>product.product</code> and <code>pos.category</code> are available, and will re-run to link BoMs if <code>mrp</code> is installed later.</em></p>
+<hr />
+<h2 id="4-pos-frontend-owl-2-component-architecture">4. POS Frontend &amp; OWL 2 Component Architecture</h2>
+<h3 id="41-gantt-timeline-booking-screen-bookingscreen">4.1 Gantt &amp; Timeline Booking Screen (<code>BookingScreen</code>)</h3>
+<p>Located in <code>hudson_pos_booking/static/src/js/booking_screen.js</code>:
+- Built with OWL 2 Component standards using <code>proxy</code> reactive state.
+- Renders an interactive 24-hour Gantt grid (<code>0am</code> to <code>11pm</code>) with drag-and-drop schedule adjusting.
+- Filterable by date, calendar period (day, week, month, quarter), and reservation state (<code>confirmed</code>, <code>checked_in</code>, <code>checked_out</code>).
+- Supports offline walk-in bookings without requiring customer email addresses.</p>
+<h3 id="42-real-time-floor-plan-badges-table-status-rings">4.2 Real-time Floor Plan Badges &amp; Table Status Rings</h3>
+<ul>
+<li><strong>Floor Plan Badge Patch (<code>restaurant_table_patch.js</code>)</strong>:</li>
+<li>Dynamically calculates upcoming reservations within a configurable time window (e.g., next 90 minutes).</li>
+<li>Displays a visual badge on the table widget with guest name, party size, and celebration emojis (<code>🎉</code>, <code>🎂</code>).</li>
+<li><strong>Table Status Rings (<code>hudson_pos_theme/static/src/xml/floor_table_status.xml</code>)</strong>:</li>
+<li>Injects SVG status borders around tables indicating order states (draft order, kitchen preparation in-progress, bill printed).</li>
+</ul>
+<h3 id="43-interactive-waitlist-panel-smart-table-picker">4.3 Interactive Waitlist Panel &amp; Smart Table Picker</h3>
+<p>Located in <code>hudson_pos_waitlist/static/src/pos/waitlist_panel.js</code> &amp; <code>waitlist_table_picker.js</code>:
+- Modal dialogue triggered from the POS top navigation bar (<code>navbar_patch.js</code>).
+- Displays live waiting guests with active wait duration chips.
+- "Seat Guest" invokes the Smart Table Picker:
+  - Filters tables by floor preference, matching capacity, and cleanliness/availability.
+  - Suggests adjacent multi-table combinations for large parties and automatically executes Odoo table merges.</p>
+<h3 id="44-websocket-bus-notification-architecture">4.4 WebSocket / Bus Notification Architecture</h3>
+<p>The suite uses Odoo's long-polling/WebSocket bus service (<code>bus.bus</code>):
+- <code>BOOKING_UPDATE</code>: Broadcast whenever a table reservation is created, rescheduled, or cancelled. Handled by <code>pos_store_patch.js</code> via <code>upsertBooking(this, payload.booking_data)</code>.
+- <code>WAITLIST_UPDATE</code>: Broadcast when guests join, leave, or are seated. Refreshes the POS badge count and live waitlist panel in real time.
+- <code>KDS_ORDER_UPDATE</code>: Real-time order dispatch to kitchen preparation stations.</p>
+<hr />
+<h2 id="5-concurrency-row-locking-high-volume-data-integrity">5. Concurrency, Row Locking &amp; High-Volume Data Integrity</h2>
+<p>High-volume restaurants frequently experience race conditions when multiple hosts operate POS terminals simultaneously while hundreds of guests scan QR codes. The suite implements robust database-level serialization.</p>
+<h3 id="51-safe-queue-numbering-select-for-update">5.1 Safe Queue Numbering (<code>SELECT ... FOR UPDATE</code>)</h3>
+<p>To prevent duplicate ticket numbers (e.g., two guests receiving <code>W-005</code> at the same second):</p>
+<div class="codehilite"><pre><span></span><code><span class="c1"># models/pos_waitlist_entry.py</span>
+<span class="n">env</span><span class="o">.</span><span class="n">cr</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"""</span>
+<span class="s2">    SELECT last_number </span>
+<span class="s2">    FROM pos_waitlist_counter </span>
+<span class="s2">    WHERE pos_config_id = </span><span class="si">%s</span><span class="s2"> AND date = </span><span class="si">%s</span><span class="s2"> </span>
+<span class="s2">    FOR UPDATE</span>
+<span class="s2">"""</span><span class="p">,</span> <span class="p">(</span><span class="n">pos_config</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">today</span><span class="p">))</span>
+<span class="n">row</span> <span class="o">=</span> <span class="n">env</span><span class="o">.</span><span class="n">cr</span><span class="o">.</span><span class="n">fetchone</span><span class="p">()</span>
+<span class="n">next_num</span> <span class="o">=</span> <span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="k">if</span> <span class="n">row</span> <span class="k">else</span> <span class="mi">1</span>
+<span class="c1"># Record update occurs under row-level lock</span>
+</code></pre></div>
+
+<h3 id="52-multi-terminal-seating-collision-prevention">5.2 Multi-Terminal Seating Collision Prevention</h3>
+<p>If Host A on Terminal 1 and Host B on Terminal 2 both click "Seat Guest" on Table 4 at the same instant:
+1. Terminal 1 issues a seating request.
+2. The server locks Table 4's record: <code>table = self.env['restaurant.table'].browse(table_id).with_context(active_test=False)</code> followed by <code>env.cr.execute("SELECT id FROM restaurant_table WHERE id = %s FOR UPDATE", [table.id])</code>.
+3. Terminal 1 validates that the table is unoccupied and assigns the guest.
+4. Terminal 2's request unblocks from the row lock, detects the table is now occupied, rejects the transaction, and prompts Host B with a clear error: <em>"Table was just assigned to another guest. Please select an alternate table."</em></p>
+<h3 id="53-customer-partner-deduplication-locks">5.3 Customer Partner Deduplication Locks</h3>
+<p>When multiple guests register via QR using identical phone numbers simultaneously:
+- A row lock on <code>pos_waitlist_partner_lock</code> serialized by phone number prevents duplicate <code>res.partner</code> records from being created in multi-threaded environments.</p>
+<hr />
+<h2 id="6-dynamic-wait-time-calculation-engine">6. Dynamic Wait Time Calculation Engine</h2>
+<p>Rather than displaying static queue multipliers (e.g. $\text{Position} \times 15\text{ min}$), <code>hudson_pos_waitlist</code> utilizes a dynamic simulation model:</p>
+<p>$$T_{\text{wait}} = f(\text{Free Tables}, \text{Occupied Turnover Rate}, \text{Party Size Match}, \text{Historical Gap})$$</p>
+<ol>
+<li><strong>Table Matching:</strong> Partitions the queue into party sizes matching specific table capacities (2-tops, 4-tops, 8-tops).</li>
+<li><strong>Occupancy Simulation:</strong> Evaluates occupied tables ordered by longest elapsed seating duration.</li>
+<li><strong>Rolling Median Turnover:</strong> Calculates the rolling median time between table releases over the last 60 minutes.</li>
+<li><strong>Stretch Factor:</strong> If recent guests experienced delays beyond quoted estimates, a dynamic stretch multiplier ($1.1 \times$ to $1.3 \times$) is applied automatically to prevent under-quoting wait times.</li>
+<li><strong>Output Format:</strong> Rendered as conservative time bands (e.g., <code>~10-15 min</code>, <code>~20-30 min</code>, <code>30+ min</code>) to maintain guest trust.</li>
+</ol>
+<hr />
+<h2 id="7-database-migrations-hooks-windows-environment-caveats">7. Database Migrations, Hooks &amp; Windows Environment Caveats</h2>
+<h3 id="windows-filestore-service-permissions">Windows Filestore &amp; Service Permissions</h3>
+<p>When developing on Windows with Odoo installed as a service (<code>odoo-server-20.0</code> running under <code>LocalSystem</code>):
+- <strong>Filestore Isolation Caveat:</strong> CLI commands executed under the developer user account write to a different filestore than the Windows service.
+- <strong>Remediation:</strong> After running CLI upgrades or database initialization, flush cached asset bundles:
+  ```bash
+  python.exe server/odoo-bin shell -c server/odoo.conf -d HUDSON --no-http</p>
+<blockquote>
+<blockquote>
+<blockquote>
+<p>env.cr.execute("DELETE FROM ir_attachment WHERE url LIKE '/web/assets/%'")
+env.cr.commit()
+  <code>``
+- Restart the service via PowerShell:</code>Restart-Service odoo-server-20.0`.</p>
+</blockquote>
+</blockquote>
+</blockquote>
+<h3 id="migration-structure">Migration Structure</h3>
+<p>Each module maintains versioned migration directories (<code>migrations/20.0.x.x.x/</code>):
+- <code>pre-migrate.py</code>: Adjusts column constraints, renames obsolete columns, and prepares schemas.
+- <code>post-migrate.py</code>: Re-evaluates computed fields, maps legacy XML IDs, and seeds default parameters.
+- <code>end-migrate.py</code>: Cleans obsolete views and updates foreign key references.</p>
+<hr />
+<h2 id="8-automated-testing-verification">8. Automated Testing &amp; Verification</h2>
+<p>The suite includes comprehensive automated test coverage built upon Odoo's <code>TransactionCase</code>.</p>
+<h3 id="running-the-test-suites">Running the Test Suites</h3>
+<p>To execute tests for the custom suite via Git Bash / Terminal:</p>
+<div class="codehilite"><pre><span></span><code><span class="c1"># Test Table Booking Availability and Reservations</span>
+python.exe<span class="w"> </span>server/odoo-bin<span class="w"> </span>-c<span class="w"> </span>server/odoo.conf<span class="w"> </span>-d<span class="w"> </span>HUDSON<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-u<span class="w"> </span>hudson_pos_booking<span class="w"> </span>--test-tags<span class="w"> </span>/hudson_pos_booking:TestBookingAvailability<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--stop-after-init<span class="w"> </span>--http-port<span class="o">=</span><span class="m">8099</span>
+
+<span class="c1"># Test QR Waitlist Join Flow &amp; Concurrency</span>
+python.exe<span class="w"> </span>server/odoo-bin<span class="w"> </span>-c<span class="w"> </span>server/odoo.conf<span class="w"> </span>-d<span class="w"> </span>HUDSON<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-u<span class="w"> </span>hudson_pos_waitlist<span class="w"> </span>--test-tags<span class="w"> </span>/hudson_pos_waitlist:TestWaitlistJoin<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--stop-after-init<span class="w"> </span>--http-port<span class="o">=</span><span class="m">8099</span>
+
+<span class="c1"># Test Multi-Company Demo Data Setup</span>
+python.exe<span class="w"> </span>server/odoo-bin<span class="w"> </span>-c<span class="w"> </span>server/odoo.conf<span class="w"> </span>-d<span class="w"> </span>HUDSON<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-u<span class="w"> </span>hudson_pos_demo_data<span class="w"> </span>--test-tags<span class="w"> </span>/hudson_pos_demo_data:TestDemoCompanies<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--stop-after-init<span class="w"> </span>--http-port<span class="o">=</span><span class="m">8099</span>
+</code></pre></div>
+
+<h3 id="core-test-classes-reference">Core Test Classes Reference</h3>
+<table>
+<thead>
+<tr>
+<th>Test File</th>
+<th>Module</th>
+<th>Key Verifications</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>test_booking_availability.py</code></td>
+<td><code>hudson_pos_booking</code></td>
+<td>Slot calculation, multi-table resource allocation, timezone handling, checkout time truncation.</td>
+</tr>
+<tr>
+<td><code>test_event_booking_and_wishes.py</code></td>
+<td><code>hudson_pos_booking</code></td>
+<td>Celebration questionnaire parsing, anniversary email/SMS scheduling, yearly wishing cron dispatch.</td>
+</tr>
+<tr>
+<td><code>test_waitlist_join.py</code></td>
+<td><code>hudson_pos_waitlist</code></td>
+<td>Phone validation via <code>phonenumbers</code>, cookie session establishment, deduplication locks.</td>
+</tr>
+<tr>
+<td><code>test_waitlist_floor.py</code></td>
+<td><code>hudson_pos_waitlist</code></td>
+<td>Floor plan table suggestion matching, capacity filters, multi-table combination logic.</td>
+</tr>
+<tr>
+<td><code>test_demo_companies.py</code></td>
+<td><code>hudson_pos_demo_data</code></td>
+<td>Multi-company creation (Company 1, 2, 3), GSTIN checksum validation, user company permission grants.</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="9-summary-for-developers">9. Summary for Developers</h2>
+<p>When extending or maintaining this suite:
+1. <strong>Never edit stock Odoo modules directly:</strong> Always extend via inheritance (<code>_inherit = [...]</code>) inside <code>hudson_pos_booking</code> or <code>hudson_pos_waitlist</code>.
+2. <strong>Always respect the Demo Data Guard:</strong> When writing demo loaders, wrap your logic in <code>with protect_existing(env):</code> and bind records using <code>_bind()</code> or <code>_get_or_create()</code> with deterministic XML IDs.
+3. <strong>Use Row Locks on Shared Resources:</strong> When modifying table seating or daily numbering counters, always lock the target row (<code>FOR UPDATE</code>) to maintain strict concurrency safety across multiple POS terminals.
+4. <strong>Follow OWL 2 Conventions:</strong> Extend POS components using <code>@web/core/utils/patch</code> rather than replacing components outright.</p>
+</div>
+</body>
+</html>
