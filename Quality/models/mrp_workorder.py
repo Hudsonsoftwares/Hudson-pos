@@ -29,7 +29,7 @@ class MrpWorkorder(models.Model):
         operation = self.operation_id
         if not operation:
             return self.env['quality.check']
-        points = self.env['quality.point']._get_matching_points(
+        points = self.env['quality.point'].sudo()._get_matching_points(
             company=self.production_id.company_id,
             products=self.product_id,
             is_manufacturing=True,
@@ -41,7 +41,7 @@ class MrpWorkorder(models.Model):
             'workorder_id': self.id,
             'company_id': self.production_id.company_id.id,
         }
-        return self.env['quality.check']._create_checks_from_points(
+        return self.env['quality.check'].sudo()._create_checks_from_points(
             points, common_vals, products=self.product_id)
 
     def button_finish(self):

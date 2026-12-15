@@ -54,6 +54,8 @@ class AppointmentBookingEvent(models.Model):
     occasion_date = fields.Date('Special Day / Occasion Date', tracking=True, index=True)
     event_category = fields.Selection(
         related='appointment_type_id.event_category', store=True, readonly=True)
+    is_event_booking = fields.Boolean(
+        related='appointment_type_id.is_event_booking', string='Event / Celebration Booking')
     celebration_type = fields.Selection(
         CELEBRATION_TYPE_SELECTION, string='Celebration Event Type', tracking=True, index=True,
         help="Life event chosen by the guest on the 'Celebrate Your Life Events' booking form.")

@@ -87,7 +87,7 @@ class RepairOrder(models.Model):
             if not repair.picking_type_id or repair.quality_check_ids:
                 continue
                 
-            points = self.env['quality.point']._get_matching_points(
+            points = self.env['quality.point'].sudo()._get_matching_points(
                 company=repair.company_id,
                 products=repair.product_id,
                 picking_type=repair.picking_type_id,
@@ -97,7 +97,7 @@ class RepairOrder(models.Model):
                 'repair_id': repair.id,
                 'company_id': repair.company_id.id,
             }
-            self.env['quality.check']._create_checks_from_points(
+            self.env['quality.check'].sudo()._create_checks_from_points(
                 points, common_vals, products=repair.product_id)
 
     def action_view_quality_checks(self):

@@ -142,7 +142,7 @@ class PosWaitlistController(http.Controller):
             'max_guest_note': MAX_GUEST_NOTE,
         }, status=status, headers=_PUBLIC_PAGE_HEADERS)
         if not tracking_entry and request.httprequest.cookies.get(self._tracking_cookie_name(pos_config)):
-            # The remembered visit is closed (left, cancelled, no show, completed) or unknown:
+            # The remembered visit is closed (cancelled, no show, completed) or unknown:
             # it is never offered again. A new visit starts from this form as a new entry.
             self._forget_entry(response, pos_config)
         return response
@@ -285,7 +285,7 @@ class PosWaitlistController(http.Controller):
             'existing': bool(existing),
             # Live updates only while waiting: a closed page (Seated included) never polls.
             'status_url': f'/waitlist/s/{access_token}' if status['active'] else False,
-            # A closed visit (Seated, Left, Cancelled, No Show) is never reopened: the guest
+            # A closed visit (Seated, Cancelled, No Show) is never reopened: the guest
             # goes back to the restaurant's normal QR join form, which creates a new visit.
             'join_url': (f'/waitlist/join/{config.waitlist_token}?new=1'
                          if config.enable_qr_self_join and config.waitlist_token else False),
@@ -305,7 +305,7 @@ class PosWaitlistController(http.Controller):
     def waitlist_status_json(self, access_token, **kwargs):
         """Polled by the status page to refresh state / estimated wait without reloading.
 
-        Only a waiting entry is tracked. Once it is closed (Seated, Cancelled, Left, No Show) the
+        Only a waiting entry is tracked. Once it is closed (Seated, Cancelled, No Show) the
         answer is ``410 Gone`` carrying the final state once more (so the page that was polling
         shows "Seated - Table 4"), and the page stops: tracking for that visit has ended.
         """

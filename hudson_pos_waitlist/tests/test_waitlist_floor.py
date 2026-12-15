@@ -240,7 +240,7 @@ class TestWaitlistFloorMatching(TestFrontendCommon):
         self.assertEqual(entry.state, 'waiting')
 
     def test_closed_visit_cannot_be_seated(self):
-        for i, closed in enumerate(('cancelled', 'left', 'no_show')):
+        for i, closed in enumerate(('cancelled', 'no_show')):
             entry = self._guest(phone=f'95500003{i:02d}')
             self.assertTrue(self.Entry.pos_change_state(self.pos_config.id, entry.id, 'waiting', closed)['ok'])
             result = self._seat(entry, self.tables[4], expected=closed)
@@ -351,6 +351,11 @@ class TestWaitlistFloorMatching(TestFrontendCommon):
         self.assertEqual(result['merged_tables'],
                          [{'id': self.tables[5].id, 'parent_id': self.tables[4].id, 'parent_side': 'right'}])
         self.assertEqual(entry._public_status()['table'], '4 + 5')
+        status = entry._public_status()
+        self.assertIn('at Table 4', status['seats_label'])
+        self.assertIn('at Table 5', status['seats_label'])
+        self.assertIn('Table 4:', status['seats_detail'])
+        self.assertIn('Table 5:', status['seats_detail'])
         # Nobody else can get either table.
         other = self._guest(phone='9550000002', party_size='2')
         rows, _data = self._rows(other)
@@ -383,6 +388,54 @@ class TestWaitlistFloorMatching(TestFrontendCommon):
         self.assertIn('open order', result['message'])
         self.assertEqual((entry.state, entry.table_ids.ids), ('waiting', []))
         self.assertFalse(self.tables[4].parent_id or self.tables[5].parent_id)
+
+    def test_stale_merged_children_unmerged_on_seat_and_cancel(self):
+        # Simulate leftover merged child tables under table 4 from an earlier seating.
+        self.tables[3].parent_id = self.tables[4]
+        entry = self._guest(party_size='7')
+        result = self._seat(entry, [self.tables[4], self.tables[5]])
+        self.assertTrue(result['ok'], result['message'])
+        self.assertFalse(self.tables[3].parent_id, "stale child table must be unmerged")
+        self.assertEqual(result['unmerged_tables'],
+                         [{'id': self.tables[3].id, 'parent_id': None, 'parent_side': None}])
+        self.assertEqual(self.tables[5].parent_id, self.tables[4])
+        # Cancelling a seated entry before an order is opened unmerges its extra tables.
+        entry.write({'state': 'cancelled'})
+        self.assertFalse(self.tables[5].parent_id, "cancelling before order unmerges extra tables")
+
+    def _combined_seat_only_expired(self):
+        """Party of 7 seated at 4 + 5 ("Seat Only", never ordered), hold long over."""
+        entry = self._guest(party_size='7')
+        self.assertTrue(self._seat(entry, [self.tables[4], self.tables[5]])['ok'])
+        self.assertEqual(self.tables[5].parent_id, self.tables[4])
+        past = fields.Datetime.now() - timedelta(hours=3)
+        self.env.cr.execute("UPDATE pos_waitlist_entry SET end_time = %s WHERE id = %s", (past, entry.id))
+        self.env.cr.execute("UPDATE restaurant_table SET waitlist_merged_at = %s WHERE id = %s",
+                            (past, self.tables[5].id))
+        self.env.invalidate_all()
+        return entry
+
+    def test_leftover_merge_not_shown_for_next_guests(self):
+        old = self._combined_seat_only_expired()
+        # A walk-in opens table 4 from the floor plan the next day.
+        self._draft_order(self.tables[4], guests=2)
+        self.assertFalse(old._seating_active(), "a later walk-in order is not the old seating's order")
+        self.assertFalse(old._seating_order())
+        rows, data = self._rows(self._guest(phone='9550000002', party_size='2', share_table='share'))
+        self.assertFalse(self.tables[5].parent_id, "old merge released")
+        self.assertEqual(data['unmerged'], [{'id': self.tables[5].id, 'parent_id': None, 'parent_side': None}])
+        self.assertEqual(rows[5]['status'], 'match', "table 5 is free on its own again")
+        self.assertFalse(rows[5]['merged_with'])
+        self.assertFalse(rows[5]['occupied'])
+        self.assertFalse(rows[4]['merged_numbers'])
+        self.assertEqual(rows[4]['occupied'], 2, "only the walk-in's guests at table 4")
+
+    def test_merge_for_current_guests_kept(self):
+        self._draft_order(self.tables[4], guests=6)
+        self.tables[5].set_parent_id(self.tables[4].id, 'right', self.pos_config.id)
+        _rows, data = self._rows(self._guest(phone='9550000002', party_size='2', share_table='share'))
+        self.assertEqual(self.tables[5].parent_id, self.tables[4], "the host's merge for the guests there now")
+        self.assertEqual(data['unmerged'], [])
 
     # ------------------------------------------------------------------
     # Dynamic floors

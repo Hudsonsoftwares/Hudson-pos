@@ -9,9 +9,7 @@ import { WaitlistTablePicker } from "./waitlist_table_picker";
 // Label, button style and whether the host must confirm, per target state.
 const ACTIONS = {
     seated: { label: _t("Seat Guest"), icon: "check", cls: "btn-success" },
-    no_show: { label: _t("Mark No Show"), icon: "person", cls: "btn-outline-danger", confirm: true },
-    left: { label: _t("Mark Left"), icon: "person", cls: "btn-outline-secondary", confirm: true },
-    cancelled: { label: _t("Cancel"), icon: "close", cls: "btn-outline-danger", confirm: true },
+    no_show: { label: _t("No Show"), icon: "person", cls: "btn-outline-danger", confirm: true },
 };
 
 /** Live Waitlist panel opened from the POS top bar. Never leaves the current screen. */
@@ -103,6 +101,20 @@ export class WaitlistPanel extends Component {
             }
         }
         await this.pos.changeWaitlistState(entry, action.state);
+    }
+
+    canChangeShare(entry) {
+        return entry.state === "waiting" && this.pos.canChangeWaitlistShare;
+    }
+
+    shareToggleTitle(entry) {
+        return entry.share_table === "share"
+            ? _t("Change to a private table")
+            : _t("Change to a shared table");
+    }
+
+    async toggleShare(entry) {
+        await this.pos.setWaitlistShareTable(entry, entry.share_table === "share" ? "private" : "share");
     }
 
     refresh() {

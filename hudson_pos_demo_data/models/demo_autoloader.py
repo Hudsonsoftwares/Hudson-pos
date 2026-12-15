@@ -148,6 +148,12 @@ SUITES = [
      ('knowledge.management.article/is_article_item',), ()),
     ('appointment_venue', 'demo_appointment_venue_suite', 'load_appointment_venue_suite_demo_data',
      ('appointment.resource', 'appointment.booking'), ('restaurant.table', 'module:hudson_pos_booking')),
+    # last: links the logins to the HR suite's employees; re-runs (adding groups) when a role's app is installed
+    ('staff_logins', 'demo_staff_logins_suite', 'load_staff_logins_suite_demo_data',
+     ('pos.config',), ('hr.employee', 'module:stock', 'module:mrp', 'module:Quality', 'module:purchase',
+                       'module:approvals', 'module:event', 'module:appointment', 'module:appointment1',
+                       'module:hudson_planning', 'module:hr_attendance', 'module:sales_team',
+                       'module:dms', 'module:hudson_knowledge')),
 ]
 
 # Suites that load demo XML files: every model and field those files use is a probe too, so

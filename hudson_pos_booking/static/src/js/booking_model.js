@@ -75,11 +75,11 @@ export class AppointmentBooking extends Base {
         try {
             // 1. If already a Luxon DateTime instance (e.g. from Odoo deserializeDateTime)
             if (typeof val === "object" && typeof val.toFormat === "function" && val.isValid) {
-                return val;
+                return val.setZone("system");
             }
             // 2. If JavaScript Date object
             if (val instanceof Date) {
-                return luxon.DateTime.fromJSDate(val);
+                return luxon.DateTime.fromJSDate(val).setZone("system");
             }
             // 3. If String (ISO or SQL format in UTC from database)
             if (typeof val === "string") {

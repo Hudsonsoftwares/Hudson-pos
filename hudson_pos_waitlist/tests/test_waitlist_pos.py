@@ -36,7 +36,7 @@ class TestWaitlistPosActions(WaitlistCommon):
         self.assertFalse(second['preferred_floor_id'])
         self.assertEqual(second['share_table_short'], 'Can share')
         self.assertEqual(second['share_table_label'], "I'm willing to share a table")
-        self.assertEqual(first['allowed_states'], ['seated', 'cancelled', 'left', 'no_show'])
+        self.assertEqual(first['allowed_states'], ['seated', 'cancelled', 'no_show'])
         self.assertNotIn('access_token', first)
 
     def test_estimated_wait_uses_pos_setting(self):
@@ -83,7 +83,7 @@ class TestWaitlistPosActions(WaitlistCommon):
         self.assertEqual(entry.position, 1)
 
     def test_every_allowed_transition(self):
-        allowed = [('waiting', 'seated'), ('waiting', 'cancelled'), ('waiting', 'left'), ('waiting', 'no_show')]
+        allowed = [('waiting', 'seated'), ('waiting', 'cancelled'), ('waiting', 'no_show')]
         for i, (start, target) in enumerate(allowed):
             entry, _created = self.join(phone=f'95500001{i:02d}')
             result = self.change(entry, start, target)
@@ -97,7 +97,7 @@ class TestWaitlistPosActions(WaitlistCommon):
             self.assertFalse(result['ok'], target)
             self.assertEqual(result['state'], 'waiting')
         self.assertEqual(entry.state, 'waiting')
-        for closed in ('seated', 'cancelled', 'left', 'no_show'):
+        for closed in ('seated', 'cancelled', 'no_show'):
             other, _created = self.join(phone=f'95500009{len(closed):02d}')
             self.change(other, 'waiting', closed)
             for target in ('waiting', 'seated', 'cancelled'):
@@ -118,10 +118,10 @@ class TestWaitlistPosActions(WaitlistCommon):
         self.assertIn('another terminal', result['message'])
 
     def test_stale_even_when_transition_would_be_valid(self):
-        """B saw 'waiting' and clicks Mark Left after A cancelled the guest: B's click is refused."""
+        """B saw 'waiting' and clicks Mark No Show after A cancelled the guest: B's click is refused."""
         entry, _created = self.join()
         self.change(entry, 'waiting', 'cancelled')
-        result = self.change(entry, 'waiting', 'left')
+        result = self.change(entry, 'waiting', 'no_show')
         self.assertFalse(result['ok'])
         self.assertEqual(entry.state, 'cancelled')
 
@@ -147,6 +147,37 @@ class TestWaitlistPosActions(WaitlistCommon):
         token = self.config_a.access_token
         types = [type_ for _channel, type_, _msg in self.env.cr.precommit.data.get("bus.bus.values", [])]
         self.assertIn(f'{token}-waitlist_updated', types)
+
+    def test_switch_share_table_both_ways(self):
+        """Private -> shared -> private while waiting; every POS and the guest page follow."""
+        entry, _created = self.join(share_table='private')
+        Entry = self.Entry.with_user(self.host)
+        self.env.cr.precommit.data.pop("bus.bus.values", None)
+        result = Entry.pos_set_share_table(self.config_a.id, entry.id, 'share')
+        self.assertTrue(result['ok'], result['message'])
+        self.assertEqual(entry.share_table, 'share')
+        self.assertEqual(result['queue']['entries'][0]['share_table_short'], 'Can share')
+        token = self.config_a.access_token
+        types = [type_ for _channel, type_, _msg in self.env.cr.precommit.data.get("bus.bus.values", [])]
+        self.assertIn(f'{token}-waitlist_updated', types)
+
+        result = Entry.pos_set_share_table(self.config_a.id, entry.id, 'private')
+        self.assertTrue(result['ok'], result['message'])
+        self.assertEqual(entry.share_table, 'private')
+        self.assertEqual(result['queue']['entries'][0]['share_table_short'], 'Private table')
+
+    def test_switch_share_table_refused(self):
+        entry, _created = self.join(share_table='private')
+        Entry = self.Entry.with_user(self.host)
+        with self.assertRaises(ValidationError):
+            Entry.pos_set_share_table(self.config_a.id, entry.id, 'bogus')
+        other, _created = self.join(phone='9550000077', config=self.config_b)
+        self.assertFalse(Entry.pos_set_share_table(self.config_a.id, other.id, 'share')['ok'])
+        self.assertEqual(other.share_table, 'private')
+        self.change(entry, 'waiting', 'seated')
+        result = Entry.pos_set_share_table(self.config_a.id, entry.id, 'share')
+        self.assertFalse(result['ok'])
+        self.assertEqual(entry.share_table, 'private', "a seated guest keeps their table choice")
 
 
 @tagged('post_install', '-at_install', 'hudson_waitlist')
@@ -210,8 +241,8 @@ class TestWaitlistPosConcurrency(test_waitlist_join.TestWaitlistConcurrency):
         rows = self._committed_entries()
         self.assertEqual(rows[0][2], winner_state)
 
-    def test_left_while_other_terminal_cancels(self):
-        """Terminal A marks a waiting guest Left while terminal B cancels the same guest."""
+    def test_no_show_while_other_terminal_cancels(self):
+        """Terminal A marks a waiting guest No Show while terminal B cancels the same guest."""
         with db_connect(self.dbname).cursor() as cr:
             env = self._env(cr)
             entry, _created = env['pos.waitlist.entry']._join_from_qr(
@@ -225,7 +256,7 @@ class TestWaitlistPosConcurrency(test_waitlist_join.TestWaitlistConcurrency):
         results = []
         threads = [threading.Thread(target=self._change_in_new_transaction,
                                     args=(entry_id, 'waiting', new, barrier, results), daemon=True)
-                   for new in ('left', 'cancelled')]
+                   for new in ('no_show', 'cancelled')]
         for t in threads:
             t.start()
         for t in threads:

@@ -49,7 +49,7 @@ class MrpProduction(models.Model):
 
     def _generate_quality_checks(self):
         self.ensure_one()
-        points = self.env['quality.point']._get_matching_points(
+        points = self.env['quality.point'].sudo()._get_matching_points(
             company=self.company_id,
             products=self.product_id,
             is_manufacturing=True,
@@ -61,7 +61,7 @@ class MrpProduction(models.Model):
             'production_id': self.id,
             'company_id': self.company_id.id,
         }
-        return self.env['quality.check']._create_checks_from_points(
+        return self.env['quality.check'].sudo()._create_checks_from_points(
             points, common_vals, products=self.product_id)
 
     def pre_button_mark_done(self):

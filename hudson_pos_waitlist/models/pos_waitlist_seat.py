@@ -48,3 +48,13 @@ class PosWaitlistSeat(models.Model):
         if part.pos_order_uuid:
             return self.env['pos.order'].sudo().search([('uuid', '=', part.pos_order_uuid)], limit=1)
         return self.env['pos.order'].sudo()
+
+    def _part_paid(self):
+        """True when this part paid its own bill: its guests left, its table is free again.
+
+        A part order cancelled while the group is still there was merged into another part's
+        order by the host (one bill for the group): its guests stay at their table until the
+        group's order is paid.
+        """
+        self.ensure_one()
+        return self._part_order().state in ('paid', 'done', 'invoiced')

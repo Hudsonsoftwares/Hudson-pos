@@ -29,7 +29,7 @@ registry.category("web_tour.tours").add("hudson_pos_waitlist_tour", {
             },
             {
                 content: "Waiting guest offers Seat Guest directly; no Call step exists",
-                trigger: `${entry("W-001")}:has(button:contains("Seat Guest")):has(button:contains("Mark No Show"))`,
+                trigger: `${entry("W-001")}:has(button:contains("Seat Guest")):has(button:contains("No Show"))`,
                 run: () => {
                     const panelEl = document.querySelector(panel);
                     if (/Call Guest|Called/.test(panelEl.textContent)) {
@@ -48,20 +48,32 @@ registry.category("web_tour.tours").add("hudson_pos_waitlist_tour", {
                 run: "click",
             },
             {
-                content: "Seat without leaving the waitlist",
-                trigger: `.modal:has(.o_hudson_waitlist_tables) .o_hw_seat_only:enabled`,
-                run: "click",
+                content: "Seat and open the table (the only seat button)",
+                trigger: `.modal:has(.o_hudson_waitlist_tables) .o_hw_seat_open:enabled`,
+                run: () => {
+                    if (document.querySelector(".o_hw_seat_only")) {
+                        throw new Error("Seat Only button must not be offered");
+                    }
+                    document.querySelector(".o_hw_seat_open").click();
+                },
             },
+            ProductScreen.isShown(),
+            Chrome.clickPlanButton(),
             {
                 content: "Seated guest leaves the list, badge drops to 1",
                 trigger: `.o_hw_navbar_btn .o_hw_badge:contains(1)`,
             },
             {
-                content: "Cancel the remaining guest",
-                trigger: `${entry("W-002")} button:contains("Cancel")`,
+                content: "Reopen the waitlist panel",
+                trigger: ".o_hw_navbar_btn",
                 run: "click",
             },
-            Dialog.confirm("Cancel"),
+            {
+                content: "Mark the remaining guest No Show",
+                trigger: `${entry("W-002")} button:contains("No Show")`,
+                run: "click",
+            },
+            Dialog.confirm("No Show"),
             {
                 content: "Queue is empty",
                 trigger: `${panel} .o_hw_empty`,
@@ -314,13 +326,20 @@ registry.category("web_tour.tours").add("hudson_pos_waitlist_e2e_tour", {
                 run: "click",
             },
             {
-                content: "Seat only",
-                trigger: `.modal:has(.o_hudson_waitlist_tables) .o_hw_seat_only:enabled`,
+                content: "Seat and open table 4",
+                trigger: `.modal:has(.o_hudson_waitlist_tables) .o_hw_seat_open:enabled`,
                 run: "click",
             },
+            ProductScreen.isShown(),
+            Chrome.clickPlanButton(),
             {
                 content: "W-001 left the list: badge 1",
                 trigger: ".o_hw_navbar_btn .o_hw_badge:contains(1)",
+            },
+            {
+                content: "Reopen the waitlist",
+                trigger: ".o_hw_navbar_btn",
+                run: "click",
             },
             {
                 // Run from an element inside the open panel (the navbar sits behind its backdrop).
@@ -332,7 +351,13 @@ registry.category("web_tour.tours").add("hudson_pos_waitlist_e2e_tour", {
                     const taken = await otherTerminal("pos_seat_guest", [
                         odoo.pos_config_id, guest.id, "waiting", await tableId(4),
                     ]);
-                    if (taken.ok || taken.state !== "waiting" || !taken.message.includes("W-001")) {
+                    // Table hold ("just given to W-001") or, once W-001's order is saved from
+                    // the floor plan, the order itself ("has an open order").
+                    if (
+                        taken.ok ||
+                        taken.state !== "waiting" ||
+                        !(taken.message.includes("W-001") || taken.message.includes("open order"))
+                    ) {
                         throw new Error(`table 4 was given twice: ${JSON.stringify(taken)}`);
                     }
                     const seated = await otherTerminal("pos_seat_guest", [
@@ -440,23 +465,30 @@ registry.category("web_tour.tours").add("hudson_pos_waitlist_ui_edge_tour", {
                 },
             },
 
-            // Waiting guests are seated directly: Seat Guest, Cancel, Mark Left, Mark No Show.
+            // Waiting guests are seated directly: Seat Guest, No Show (no Cancel, no Mark Left).
             {
                 content: "Waiting guest: Waiting badge and every host action, no Call",
-                trigger: `${entry("W-002")}:contains("Waiting"):has(button:contains("Seat Guest")):has(button:contains("Mark No Show"))`,
+                trigger: `${entry("W-002")}:contains("Waiting"):has(button:contains("Seat Guest")):has(button:contains("No Show"))`,
                 run: () => {
                     if (document.querySelector(`${panel}`).textContent.includes("Call")) {
                         throw new Error("Call / Called is still shown");
                     }
+                    if (document.querySelector(`${panel}`).textContent.includes("Mark Left")) {
+                        throw new Error("Mark Left is still shown");
+                    }
+                    const labels = [...document.querySelectorAll(`${panel} .o_hw_entry button`)];
+                    if (labels.some((b) => b.textContent.trim() === "Cancel")) {
+                        throw new Error("Cancel is still offered on a waiting guest");
+                    }
                 },
             },
 
-            // Count after Cancel / Left / No Show.
-            ...confirmAction("W-003", "Cancel"),
+            // Count after three No Shows.
+            ...confirmAction("W-003", "No Show"),
             badgeIs(5),
-            ...confirmAction("W-004", "Mark Left"),
+            ...confirmAction("W-004", "No Show"),
             badgeIs(4),
-            ...confirmAction("W-005", "Mark No Show"),
+            ...confirmAction("W-005", "No Show"),
             badgeIs(3),
 
             // Refresh the POS: no duplicates, state kept.
@@ -492,14 +524,13 @@ registry.category("web_tour.tours").add("hudson_pos_waitlist_ui_edge_tour", {
                 trigger: `.o_hw_floor_tabs:has(button:contains("Main Floor")):has(button:contains("Second Floor"))`,
             },
             {
-                content: "Occupied table 5 shown but not pickable; the 50-seat table 4 is suitable and recommended",
+                content: "Occupied table 5 is not shown; the 50-seat table 4 is suitable and recommended",
                 trigger: `.o_hudson_waitlist_tables .o_hw_table[data-table="4"][data-status="match"]:contains("Suitable")`,
                 run: () => {
-                    const t5 = document.querySelector('.o_hudson_waitlist_tables .o_hw_table[data-table="5"]');
-                    if (!t5 || !t5.disabled || t5.dataset.status !== "busy" || !t5.textContent.includes("Occupied")) {
-                        throw new Error("occupied table 5 must be shown as Occupied and disabled");
+                    if (document.querySelector('.o_hudson_waitlist_tables .o_hw_table[data-table="5"]')) {
+                        throw new Error("fully occupied table 5 must not be shown");
                     }
-                    if (!document.querySelector(".o_hw_seat_only").disabled) {
+                    if (!document.querySelector(".o_hw_seat_open").disabled) {
                         throw new Error("confirm enabled before choosing a table");
                     }
                 },
@@ -531,7 +562,7 @@ registry.category("web_tour.tours").add("hudson_pos_waitlist_ui_edge_tour", {
             },
             {
                 content: "Confirm the now-taken table",
-                trigger: `.modal:has(.o_hudson_waitlist_tables) .o_hw_seat_only:enabled`,
+                trigger: `.modal:has(.o_hudson_waitlist_tables) .o_hw_seat_open:enabled`,
                 run: "click",
             },
             {
@@ -542,7 +573,7 @@ registry.category("web_tour.tours").add("hudson_pos_waitlist_ui_edge_tour", {
                     if (t4 && !t4.disabled) {
                         throw new Error("taken table 4 still offered");
                     }
-                    if (!document.querySelector(".o_hw_seat_only").disabled) {
+                    if (!document.querySelector(".o_hw_seat_open").disabled) {
                         throw new Error("confirm still enabled without a table");
                     }
                 },
@@ -554,20 +585,23 @@ registry.category("web_tour.tours").add("hudson_pos_waitlist_ui_edge_tour", {
                 run: "click",
             },
             {
-                content: "Double-click Seat Only",
-                trigger: `.modal:has(.o_hudson_waitlist_tables) .o_hw_seat_only:enabled`,
+                content: "Double-click Seat & Open Table",
+                trigger: `.modal:has(.o_hudson_waitlist_tables) .o_hw_seat_open:enabled`,
                 run: () => {
-                    const button = document.querySelector(".o_hw_seat_only");
+                    const button = document.querySelector(".o_hw_seat_open");
                     button.click();
                     button.click();
                 },
             },
+            ProductScreen.isShown(),
+            Chrome.clickPlanButton(),
             badgeIs(1),
+            { content: "Reopen the waitlist", trigger: ".o_hw_navbar_btn", run: "click" },
             {
                 content: "W-001 left the list; only W-002 remains",
                 trigger: `${panel}:not(:has(.o_hw_entry:contains("W-001"))) .o_hw_entry:contains("W-002")`,
             },
-            ...confirmAction("W-002", "Cancel"),
+            ...confirmAction("W-002", "No Show"),
             {
                 content: "Empty state",
                 trigger: `${panel} .o_hw_empty:contains("No guests are waiting")`,

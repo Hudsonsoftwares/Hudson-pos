@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Hudson POS Waitlist - QR Self Join',
-    'version': '20.0.1.14.0',
+    'version': '20.0.1.15.0',
     'category': 'Point of Sale',
     'summary': 'QR Self Join: guests join the restaurant waitlist from their phone and track their place',
     'description': """
@@ -20,7 +20,7 @@ Phase 2 - Join Waitlist + Track My Waitlist
 - Server-side validation; restaurant/POS taken from the QR token only.
 - pos.waitlist.entry with a daily per-POS queue number (W-001...) that is concurrency-safe.
 - One waiting entry per POS and phone: repeated joins recover it. Once the visit is closed
-  (seated, cancelled, left, no show) the same phone can join again as a new visit.
+  (seated, cancelled, no show) the same phone can join again as a new visit.
 - Random access token -> /waitlist/s/<access_token> status page (position, estimated wait, state).
 - waitlist_created / waitlist_updated events on the POS bus channel.
 
@@ -33,8 +33,8 @@ Phase 3 - Find My Place
 Phase 4 - POS Waitlist screen
 - "Waitlist" button with a live active-count badge in the POS top bar.
 - Waitlist panel (a dialog: never leaves the current screen) with the waiting guests.
-- Status flow: Waiting -> Seated; closed states Cancelled, Left, No Show.
-- Host actions on a waiting guest: Seat Guest, Cancel, Mark Left, Mark No Show.
+- Status flow: Waiting -> Seated; closed states Cancelled, No Show.
+- Host actions on a waiting guest: Seat Guest, No Show.
 - Transitions are validated server-side with a row lock; between two terminals the first wins.
 - Every POS of the config refreshes over the bus; the guest status page follows on its next poll.
 
@@ -75,7 +75,7 @@ Phase 7 - Dynamic waiting time
   table changes.
 
 Phase 8 - Closed visits, customers, shared tables
-- A Seated / Left / Cancelled / No Show visit is never reused: its tracking cookie is dropped,
+- A Seated / Cancelled / No Show visit is never reused: its tracking cookie is dropped,
   its status JSON answers 410 (polling stops), its page stays final and links back to the QR
   join form; joining again is a new entry.
 - Table release is Odoo's own: a table is taken while it has a draft order; paying it (POS
@@ -119,6 +119,7 @@ Phase 9 - Multi-company
             'hudson_pos_waitlist/static/src/pos/waitlist_group_orders.js',
             'hudson_pos_waitlist/static/src/pos/waitlist_panel.xml',
             'hudson_pos_waitlist/static/src/pos/navbar_patch.js',
+            'hudson_pos_waitlist/static/src/pos/release_table_patch.js',
         ],
         # Backend Waitlist menu: list / form reload live when the POS or a guest changes an entry.
         'web.assets_backend': [

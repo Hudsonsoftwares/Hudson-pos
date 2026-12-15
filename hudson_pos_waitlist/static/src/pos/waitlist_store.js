@@ -111,6 +111,43 @@ patch(PosStore.prototype, {
         }
     },
 
+    /** Only managers on this terminal may switch a guest between private and shared tables. */
+    get canChangeWaitlistShare() {
+        return this.accessRight?.loggedCashier?._role === "manager";
+    },
+
+    /**
+     * Manager switches a waiting guest between a private table and a shared one (both ways).
+     * The server locks the row and refuses once the guest is no longer waiting.
+     */
+    async setWaitlistShareTable(entry, shareTable) {
+        if (this.waitlist.busy[entry.id]) {
+            return false;
+        }
+        this.waitlist.busy[entry.id] = true;
+        try {
+            const result = await this.data.call(WAITLIST_MODEL, "pos_set_share_table", [
+                this.config.id,
+                entry.id,
+                shareTable,
+            ]);
+            this._applyWaitlistQueue(result.queue);
+            this.notification.add(result.message, { type: result.ok ? "success" : "warning" });
+            return result.ok;
+        } catch (error) {
+            this.dialog.add(AlertDialog, {
+                title: _t("Waitlist"),
+                body:
+                    error?.data?.message ||
+                    _t("The waitlist could not be updated. Check the connection and try again."),
+            });
+            await this.loadWaitlist();
+            return false;
+        } finally {
+            delete this.waitlist.busy[entry.id];
+        }
+    },
+
     /**
      * Server matching of the POS tables against one guest (party size, availability, floor,
      * sharing, hints): {available_ids, busy, tables: [{id, status, reason, ...}], floors,
@@ -118,10 +155,16 @@ patch(PosStore.prototype, {
      * server's current ones, not the ones loaded when this POS session opened.
      */
     async loadSeatableTables(entry = null) {
-        return await this.data.call(WAITLIST_MODEL, "get_seatable_tables", [
+        const data = await this.data.call(WAITLIST_MODEL, "get_seatable_tables", [
             this.config.id,
             entry?.id || false,
         ]);
+        // The server released tables left merged from a visit that is over: this floor plan
+        // drops the old merge too (the other terminals reload theirs on FLOOR_PLAN_UPD).
+        if (data?.unmerged?.length) {
+            await this.applyWaitlistTableMerge(data.unmerged);
+        }
+        return data;
     },
 
     /** Same rule the floor plan uses: a table with an open order on this terminal is taken. */
@@ -149,6 +192,9 @@ patch(PosStore.prototype, {
                 ids.length > 1 ? ids : ids[0] || false,
             ]);
             this._applyWaitlistQueue(result.queue);
+            if (result.ok && result.unmerged_tables?.length) {
+                await this.applyWaitlistTableMerge(result.unmerged_tables);
+            }
             if (result.ok && result.merged_tables?.length) {
                 await this.applyWaitlistTableMerge(result.merged_tables);
             }
@@ -174,6 +220,11 @@ patch(PosStore.prototype, {
                 parts.map((p) => ({ table_id: p.table_id, guests: p.guests })),
             ]);
             this._applyWaitlistQueue(result.queue);
+            // A merge left over from a finished visit was cleared: same on this floor plan,
+            // so each part's order opens on its own table.
+            if (result.ok && result.unmerged_tables?.length) {
+                await this.applyWaitlistTableMerge(result.unmerged_tables);
+            }
             this.notification.add(result.message, { type: result.ok ? "success" : "warning" });
             return result;
         } finally {
@@ -338,7 +389,7 @@ patch(PosStore.prototype, {
      * ``orderUuid`` is issued by the server when seating: it keeps this order separate on sync.
      * The waitlist customer is set on the guest's own order.
      */
-    async openWaitlistTable(tableId, partySize, shared = false, partnerId = false, orderUuid = false) {
+    async openWaitlistTable(tableId, partySize, shared = false, partnerId = false, orderUuid = false, open = true) {
         let table = this.models["restaurant.table"]?.get(tableId);
         if (!table) {
             return;
@@ -359,6 +410,14 @@ patch(PosStore.prototype, {
             if (partner) {
                 order.setPartner(partner);
             }
+            try {
+                await this.syncAllOrders({ orders: [order], force: true });
+            } catch (error) {
+                console.warn("Waitlist: could not sync the seated guest's order", error);
+            }
+            if (!open) {
+                return;
+            }
             if (shared) {
                 // setTableFromUi would select the table's first order (the other party's).
                 await this.setTable(table, order.uuid);
@@ -367,6 +426,9 @@ patch(PosStore.prototype, {
                 return;
             }
             await this.setTableFromUi(table, order.uuid);
+            return;
+        }
+        if (!open) {
             return;
         }
         await this.setTableFromUi(table);

@@ -1,3 +1,59 @@
+// Party size / table sharing / floor: boxed facts the host must notice when seating.
+.o_hudson_waitlist_panel,
+.o_hudson_waitlist_tables {
+    .o_hw_fact {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.3rem 0.7rem;
+        border: 2px solid $gray-400;
+        border-radius: 0.5rem;
+        background-color: $gray-100;
+        color: $gray-800;
+        font-weight: 600;
+        line-height: 1.2;
+        white-space: nowrap;
+    }
+    .o_hw_fact_value {
+        font-size: 1.35rem;
+        font-weight: 700;
+    }
+    .o_hw_fact_party {
+        border-color: $primary;
+        background-color: rgba($primary, 0.1);
+        color: $primary;
+    }
+    .o_hw_fact_shared {
+        border-color: $success;
+        background-color: rgba($success, 0.12);
+        color: darken($success, 10%);
+    }
+    .o_hw_fact_private {
+        border-color: $warning;
+        background-color: rgba($warning, 0.15);
+        color: darken($warning, 30%);
+    }
+    .o_hw_fact_floor {
+        white-space: normal;
+    }
+    // Manager switch Private <-> Shared: same box, clearly tappable.
+    .o_hw_share_toggle {
+        cursor: pointer;
+        border-style: dashed;
+        &:hover:not(:disabled) {
+            filter: brightness(0.95);
+            border-style: solid;
+        }
+        &:disabled {
+            cursor: wait;
+            opacity: 0.6;
+        }
+        .o_hw_share_swap {
+            opacity: 0.75;
+        }
+    }
+}
+
 .o_hudson_waitlist_panel {
     .o_hw_list {
         max-height: 65vh;
@@ -47,6 +103,10 @@
         &.o_hw_table_shared:not(.active) {
             border-color: $info;
         }
+        &.o_hw_table_partial:not(.active) {
+            border-color: $info;
+            border-style: dashed;
+        }
         &.o_hw_table_small:not(.active) {
             border-style: dashed;
             opacity: 0.75;
@@ -58,6 +118,54 @@
         }
         &.o_hw_table_hint:not(.active) {
             box-shadow: 0 0 0 2px rgba($info, 0.45);
+        }
+        // Selected tile: the green "seats available" line stays readable on the dark background.
+        &.active .o_hw_table_available {
+            color: inherit !important;
+        }
+    }
+    // Seat together / Split across tables: two large tabs, the chosen one filled.
+    .o_hw_mode_tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.5rem;
+    }
+    .o_hw_mode_tab {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        padding: 0.65rem 0.9rem;
+        border: 2px solid $gray-400;
+        border-radius: 0.6rem;
+        background-color: $white;
+        color: $gray-700;
+        text-align: start;
+        transition: background-color 0.15s, border-color 0.15s;
+        .oi {
+            font-size: 1.4rem;
+        }
+        .o_hw_mode_text {
+            display: flex;
+            flex-direction: column;
+            line-height: 1.2;
+        }
+        .o_hw_mode_title {
+            font-size: 1.05rem;
+            font-weight: 700;
+        }
+        .o_hw_mode_hint {
+            font-size: 0.8rem;
+            opacity: 0.8;
+        }
+        &:hover:not(.active) {
+            border-color: $primary;
+            color: $primary;
+        }
+        &.active {
+            border-color: $primary;
+            background-color: $primary;
+            color: $white;
+            box-shadow: 0 0.2rem 0.5rem rgba($primary, 0.35);
         }
     }
     .o_hw_floor_preferred {

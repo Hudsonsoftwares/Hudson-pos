@@ -9,7 +9,7 @@ from odoo.tests import HttpCase, new_test_user, tagged
 
 from .test_waitlist_join import WaitlistCommon, _form
 
-ALL_STATES = ('waiting', 'seated', 'cancelled', 'left', 'no_show')
+ALL_STATES = ('waiting', 'seated', 'cancelled', 'no_show')
 
 
 @tagged('post_install', '-at_install', 'hudson_waitlist')
@@ -92,8 +92,7 @@ class TestWaitlistStatusSync(HttpCase, WaitlistCommon):
             self.assertTrue(self.Entry.with_user(self.host).pos_change_state(
                 self.config_a.id, entry.id, start, target)['ok'])
             self.assertSynced(entry, f"after POS {start} -> {target}")
-        for i, (start, target) in enumerate([('waiting', 'cancelled'), ('waiting', 'left'),
-                                             ('waiting', 'no_show')]):
+        for i, (start, target) in enumerate([('waiting', 'cancelled'), ('waiting', 'no_show')]):
             other, _c = self.join(phone=f'95500002{i:02d}')
             self._clear_bus()
             self.assertTrue(self.Entry.with_user(self.host).pos_change_state(

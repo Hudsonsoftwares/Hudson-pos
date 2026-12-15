@@ -13,9 +13,6 @@ class ResConfigSettings(models.TransientModel):
         readonly=False,
         check_company=False,
     )
-    pos_booking_no_show_grace_minutes = fields.Integer(
-        related='pos_config_id.booking_no_show_grace_minutes', readonly=False
-    )
 
     show_survey_qr = fields.Boolean(
         related='company_id.show_survey_qr',

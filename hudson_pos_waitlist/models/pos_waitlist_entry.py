@@ -12,6 +12,7 @@ double-click or a repeated POST recovers that entry instead of creating another 
 The partial unique index on (config, phone) for active states is the last-resort guard.
 """
 import hashlib
+import logging
 import re
 import secrets
 import unicodedata
@@ -30,22 +31,23 @@ import pytz
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError
 
-# Only a waiting guest is "on the waitlist". Seated / cancelled / left / no show close the visit:
+_logger = logging.getLogger(__name__)
+
+# Only a waiting guest is "on the waitlist". Seated / cancelled / no show close the visit:
 # the same phone can join again later (each visit is its own entry and W-number).
 ACTIVE_STATES = ('waiting',)
-DONE_STATES = ('seated', 'cancelled', 'left', 'no_show')
+DONE_STATES = ('seated', 'cancelled', 'no_show')
 
 # Host actions allowed from the POS Waitlist screen (current state -> allowed next states).
 # Enforced server-side for every non-manager write, not just by the POS buttons.
 STATE_TRANSITIONS = {
-    'waiting': ('seated', 'cancelled', 'left', 'no_show'),
+    'waiting': ('seated', 'cancelled', 'no_show'),
 }
 
 STATE_SELECTION = [
     ('waiting', 'Waiting'),
     ('seated', 'Seated'),
     ('cancelled', 'Cancelled'),
-    ('left', 'Left'),
     ('no_show', 'No Show'),
 ]
 # Public join form value for "no floor restriction". Real floors are posted as an opaque
@@ -555,9 +557,10 @@ class PosWaitlistEntry(models.Model):
                     for index, p in enumerate(parties)}
 
         occupancy = self._table_occupancy(tables)
+        groups, _roots = self._merged_tables(tables)
         rows, pool = {}, {}
         for table in tables:
-            seats = table.seats or 0
+            seats = self._group_seats(table, groups.get(table.id) or table.browse())
             busy = occupancy.get(table.id)
             guests = busy['guests'] if busy else 0
             row = {
@@ -806,6 +809,16 @@ class PosWaitlistEntry(models.Model):
             vals['end_time'] = fields.Datetime.now()
         elif vals.get('state') in ACTIVE_STATES:
             vals['end_time'] = False
+        if 'state' in vals and vals['state'] != 'seated':
+            for entry in self.sudo().filtered(
+                lambda e: e.state == 'seated' and not e.split_seating and e.table_id and len(e.table_ids) > 1
+            ):
+                if not entry._seating_order():
+                    extras = (entry.table_ids - entry.table_id).filtered(
+                        lambda t: t.parent_id == entry.table_id
+                    )
+                    for extra in extras:
+                        extra.set_parent_id(None, None, entry.config_id.id)
         res = super().write(vals)
         if set(vals) & _POS_NOTIFY_FIELDS:
             # Positions of the other waiting guests change too: the POS reloads the queue.
@@ -986,7 +999,7 @@ class PosWaitlistEntry(models.Model):
         """Find My Place: this phone's waiting entry at ``config``.
 
         Only a waiting guest is tracked: tracking ends at Seated, so seated (and cancelled /
-        left / no show) visits are never returned. ``config`` comes from the QR token, never
+        no show) visits are never returned. ``config`` comes from the QR token, never
         from the browser. Never creates anything. Raises ValidationError for an invalid phone;
         returns an empty recordset when not found.
         """
@@ -1103,7 +1116,7 @@ class PosWaitlistEntry(models.Model):
         """The waiting entry of ``config`` owning ``access_token``, else empty.
 
         Used by the join form to show "Track My Waitlist". Tracking ends at Seated: a seated,
-        cancelled, left or no show visit, or a token remembered from another POS, yields nothing.
+        cancelled or no show visit, or a token remembered from another POS, yields nothing.
         """
         entry = self._get_by_access_token(access_token)
         if entry and entry.config_id == config and entry.state in ACTIVE_STATES:
@@ -1160,8 +1173,13 @@ class PosWaitlistEntry(models.Model):
             ('id', '!=', entry.id), ('pos_order_id.table_id', '=', entry.table_id.id),
             ('pos_order_id.create_date', '>=', entry.end_time),
         ]).pos_order_id
+        # Only an order opened while the table was still held for this guest: an order opened
+        # on that table after the hold ran out belongs to later guests (a walk-in the next
+        # day), never to this old seating, which would otherwise look active again and keep
+        # its combined tables counted as occupied.
         return Order.search([
             ('table_id', '=', entry.table_id.id), ('create_date', '>=', entry.end_time),
+            ('create_date', '<=', entry.end_time + timedelta(minutes=TABLE_HOLD_MINUTES)),
             ('id', 'not in', others.ids),
         ], order='create_date, id', limit=1)
 
@@ -1216,10 +1234,20 @@ class PosWaitlistEntry(models.Model):
         return orders
 
     def _table_seats(self):
-        """Total seats of the guest's table(s); 0 when any table has no seat count."""
+        """Total seats of the guest's table(s), tables merged under them included (e.g. a
+        shared table that is 4 + 4 merged has 8); 0 when any table has no seat count."""
         self.ensure_one()
-        seats = self._seated_tables().mapped('seats')
+        tables = self._seated_tables()
+        if not tables:
+            return 0
+        _groups, roots = self._merged_tables(tables)
+        seats = tables.browse(list(roots)).mapped('seats')
         return 0 if not seats or not all(seats) else sum(seats)
+
+    def _part_table_seats(self, table):
+        """Seats of one split part's table, tables merged under it included (0 = unknown)."""
+        groups, _roots = self._merged_tables(table)
+        return self._group_seats(table, groups.get(table.id) or table.browse())
 
     def _go_to_label(self):
         """Where the guest should go, e.g. "Please go to Table 4." (split: every table)."""
@@ -1229,6 +1257,21 @@ class PosWaitlistEntry(models.Model):
             return _("Your group is split across Tables %s.", ', '.join(str(n) for n in parts.table_id.mapped('table_number')))
         return _("Please go to Table %s.", self._tables_label())
 
+    def _combined_table_parts(self):
+        """Per-table guest allocation for a multi-table seating that is not a split group."""
+        self.ensure_one()
+        tables = self._seated_tables()
+        if self.split_seating or len(tables) <= 1:
+            return []
+        party = max(self.party_size or 1, 1)
+        seats = [t.seats for t in tables]
+        if all(seats) and sum(seats) >= party:
+            alloc = self._split_allocation(seats, party)
+        else:
+            base, rem = divmod(party, len(tables))
+            alloc = [base + (1 if i < rem else 0) for i in range(len(tables))]
+        return list(zip(tables, alloc))
+
     def _seats_detail(self):
         """Short seat line of the status page details, e.g. "6 total · 2 for your party (shared)"."""
         self.ensure_one()
@@ -1236,14 +1279,23 @@ class PosWaitlistEntry(models.Model):
         if parts:
             return ' · '.join(
                 _("Table %(table)s: %(guests)s of %(seats)s", table=p.table_id.table_number, guests=p.guests,
-                  seats=p.table_id.seats) if p.table_id.seats else
+                  seats=self._part_table_seats(p.table_id)) if self._part_table_seats(p.table_id) else
                 _("Table %(table)s: %(guests)s", table=p.table_id.table_number, guests=p.guests)
                 for p in parts)
+        combined = self._combined_table_parts()
+        if combined:
+            return ' · '.join(
+                _("Table %(table)s: %(guests)s of %(seats)s", table=t.table_number, guests=guests,
+                  seats=t.seats) if t.seats else
+                _("Table %(table)s: %(guests)s", table=t.table_number, guests=guests)
+                for t, guests in combined)
         seats = self._table_seats()
+        if self.shared_seating:
+            if seats:
+                return _("%(seats)s total · %(party)s for your party (shared)", seats=seats, party=self.party_size)
+            return _("%(party)s for your party (shared)", party=self.party_size)
         if not seats:
             return ''
-        if self.shared_seating:
-            return _("%(seats)s total · %(party)s for your party (shared)", seats=seats, party=self.party_size)
         return _("%s total", seats)
 
     def _seats_label(self):
@@ -1258,6 +1310,11 @@ class PosWaitlistEntry(models.Model):
                               for p in parts)
             return _("Shared tables: %(where)s. Please use only your group's seats at each table; "
                      "the other seats are for other guests.", where=where)
+        combined = self._combined_table_parts()
+        if combined:
+            where = ', '.join(_("%(guests)s at Table %(table)s", guests=guests, table=t.table_number)
+                              for t, guests in combined)
+            return _("Combined tables: %(where)s for your party of %(party)s.", where=where, party=party)
         if self.shared_seating:
             if seats:
                 return _("Shared table: %(seats)s seats in total. Please use %(party)s seat(s) for your party; "
@@ -1289,7 +1346,8 @@ class PosWaitlistEntry(models.Model):
             'seats_label': self._seats_label() if seating_active else '',
             'seats_detail': self._seats_detail() if seating_active else '',
             # Split group: where each part sits.
-            'split': [{'table': p.table_id.table_number, 'guests': p.guests, 'seats': p.table_id.seats}
+            'split': [{'table': p.table_id.table_number, 'guests': p.guests,
+                       'seats': self._part_table_seats(p.table_id)}
                       for p in self._split_parts()] if seating_active else [],
             'floor_pref': self._floor_label(),
             'share_table': dict(SHARE_TABLE_SELECTION)[self.share_table],
@@ -1392,6 +1450,52 @@ class PosWaitlistEntry(models.Model):
             'queue': self.get_pos_queue(config.id),
         }
 
+    @api.model
+    def pos_set_share_table(self, config_id, entry_id, share_table):
+        """Host / manager switches a waiting guest between a private table and sharing (RPC).
+
+        Works both ways (``'private'`` <-> ``'share'``). Only waiting guests: once seated, the
+        table arrangement is already decided. The row is locked like ``pos_change_state`` so
+        two terminals cannot flip it at the same time. Returns ``{'ok', 'message', 'queue'}``.
+        """
+        config = self.env['pos.config'].browse(int(config_id)).exists()
+        if not config:
+            raise ValidationError(_("This Point of Sale no longer exists."))
+        config.check_access('read')
+        labels = dict(SHARE_TABLE_SELECTION)
+        if share_table not in labels:
+            raise ValidationError(_("Unknown table sharing choice."))
+
+        entry = self.browse(int(entry_id)).exists()
+        if not entry or entry.config_id != config:
+            return {
+                'ok': False,
+                'message': _("This waitlist entry no longer exists."),
+                'queue': self.get_pos_queue(config.id),
+            }
+        entry.check_access('write')
+
+        self.flush_model(['state', 'share_table'])
+        self.env.cr.execute(
+            "SELECT state, share_table FROM pos_waitlist_entry WHERE id = %s FOR UPDATE", (entry.id,))
+        current_state, current_share = self.env.cr.fetchone()
+        entry.invalidate_recordset(['state', 'share_table'])
+
+        if current_state != 'waiting':
+            return {
+                'ok': False,
+                'message': _("%(token)s is no longer waiting: table sharing can no longer be changed.",
+                             token=entry.token),
+                'queue': self.get_pos_queue(config.id),
+            }
+        if current_share != share_table:
+            entry.write({'share_table': share_table})  # also notifies every POS of this config
+        return {
+            'ok': True,
+            'message': _("%(token)s: %(choice)s.", token=entry.token, choice=labels[share_table]),
+            'queue': self.get_pos_queue(config.id),
+        }
+
     # ------------------------------------------------------------------
     # Seating at an existing POS table
     # ------------------------------------------------------------------
@@ -1403,6 +1507,223 @@ class PosWaitlistEntry(models.Model):
         """
         tables = config.sudo().floor_ids.filtered('active').table_ids
         return tables.filtered(lambda t: t.active and not t.parent_id)
+
+    @api.model
+    def _merged_tables(self, tables):
+        """``({table_id: merged child tables}, {any table_id: its table in tables})``.
+
+        Tables merged under a table of ``tables`` (POS floor plan merge, or tables combined
+        for one waitlist party: ``restaurant.table.parent_id``, at any depth) are left out of
+        ``_seatable_tables`` but their seats belong to that table: a party of 7 at 4 + 4
+        merged tables still leaves 1 seat free there.
+        """
+        Table = self.env['restaurant.table'].sudo()
+        groups = {t.id: Table for t in tables}
+        roots = {t.id: t.id for t in tables}
+        frontier = tables
+        while frontier:
+            children = Table.search([('parent_id', 'in', frontier.ids), ('id', 'not in', list(roots))])
+            for child in children:
+                root = roots[child.parent_id.id]
+                roots[child.id] = root
+                groups[root] |= child
+            frontier = children
+        return groups, roots
+
+    @api.model
+    def _group_seats(self, table, children):
+        """Seats of ``table`` with the tables merged under it; 0 when any has no seat count."""
+        seats = [table.seats or 0] + children.mapped('seats')
+        return sum(seats) if all(seats) else 0
+
+    @api.model
+    def _release_stale_merges(self, tables, config):
+        """Unmerge the leftover merged groups ``tables`` belong to before a guest is seated.
+
+        A group nobody uses any more (no open order, no waitlist party holding it) is offered
+        table by table (``_match_tables_full``); seating there must clear that old merge, else
+        the POS would open the guest's order on the old main table. A group still in use is
+        never touched. Returns the unmerges for the POS to replay
+        (``[{'id', 'parent_id': None, 'parent_side': None}]``).
+        """
+        Table = self.env['restaurant.table'].sudo()
+        roots = Table
+        for table in tables:
+            root = table
+            while root.parent_id:
+                root = root.parent_id
+            roots |= root
+        unmerged = []
+        for root in roots:
+            children = self._merged_tables(root)[0].get(root.id) or Table
+            if not children:
+                continue
+            # Nobody there: the whole merge is a leftover. Someone there now: only the tables
+            # merged for a visit that is already over (see _leftover_merged_children).
+            leftovers = children if not self._table_occupancy(root) else self._leftover_merged_children(root, children)
+            for child in leftovers:
+                child.set_parent_id(None, None, config.id)
+                unmerged.append({'id': child.id, 'parent_id': None, 'parent_side': None})
+        return unmerged
+
+    @api.model
+    def _leftover_merged_children(self, root, children):
+        """Tables merged under ``root`` for a visit that is over, while ``root`` is used again.
+
+        A merge is released when its order is paid on the POS screen (pos_restaurant) or paid /
+        cancelled elsewhere (pos.order write). A combined waitlist seating whose guests never got
+        an order ("Seat Only", hold expired) or whose order was deleted leaves the tables
+        merged. As soon as another guest opens an order on the main table, the old extra table
+        would count as part of that new party: shown "with <main table>", its seats taken.
+
+        A merged table is a leftover when no ongoing waitlist seating uses it and the group
+        emptied out after it was merged and before the current guests arrived (an order on
+        those tables closed, or a waitlist seating there ended, in between). A table the host
+        merged on the floor plan for the current guests (merge, then open the order) is kept.
+        """
+        Table = self.env['restaurant.table'].sudo()
+        if not children:
+            return Table
+        Order = self.env['pos.order'].sudo()
+        group = root | children
+        seatings = self.sudo().search([
+            ('state', '=', 'seated'),
+            '|', '|', ('table_id', 'in', group.ids), ('table_ids', 'in', group.ids),
+            ('seat_ids.table_id', 'in', group.ids),
+        ])
+        covered = Table
+        ended = self.sudo().browse()
+        for seating in seatings:
+            if seating._seating_active():
+                covered |= seating._seated_tables() | seating.seat_ids.table_id
+            else:
+                ended |= seating
+        candidates = children - covered
+        if not candidates:
+            return Table
+        open_orders = Order.search([('table_id', 'in', group.ids), ('state', '=', 'draft')])
+        if not open_orders:
+            return candidates  # only a waitlist hold on the main table: the merge is not its own
+        since = min(open_orders.mapped('create_date'))
+        hold = timedelta(minutes=TABLE_HOLD_MINUTES)
+        slack = timedelta(minutes=1)  # merge and seating are written in the same request
+
+        def visit_end(seating):
+            """When an ended seating's visit was over: its order closed, else its hold ran out."""
+            order = seating._seating_order()
+            if order:
+                return order.write_date if order.state != 'draft' else None
+            return seating.end_time + hold if seating.end_time else None
+
+        def ended_before(seating, moment):
+            end = visit_end(seating)
+            return bool(end) and end <= moment
+
+        leftovers = Table
+        for child in candidates:
+            merged_at = child.waitlist_merged_at
+            if not merged_at:
+                # Merged before the merge time was recorded: the waitlist seating that combined
+                # this table under the main one is the evidence (its visit ended before the
+                # guests there now arrived).
+                combined = ended.filtered(lambda s: s.table_id == root and child in s.table_ids)
+                if any(ended_before(s, since) for s in combined):
+                    leftovers |= child
+                continue
+            if merged_at >= since:
+                continue  # merged for the guests there now (order opened, then tables merged)
+            closed = Order.search_count([
+                ('table_id', 'in', group.ids), ('state', '!=', 'draft'),
+                ('write_date', '>=', merged_at), ('write_date', '<=', since),
+            ], limit=1)
+            expired = any(
+                s.end_time and merged_at - slack <= s.end_time and ended_before(s, since)
+                for s in ended)
+            if closed or expired:
+                leftovers |= child
+        return leftovers
+
+    @api.model
+    def _release_leftover_merges(self, config):
+        """Unmerge, on ``config``'s floors, the tables left merged from a visit that is over.
+
+        Run when the host opens the table picker, so the waitlist never offers or blocks a
+        table because of an old merge. Every POS of those floors reloads its floor plan
+        (standard FLOOR_PLAN_UPD), so the floor plan stops showing the old merge too.
+        Returns the unmerges for the calling POS to apply at once.
+        """
+        Table = self.env['restaurant.table'].sudo()
+        floors = config.sudo().floor_ids.filtered('active')
+        roots = floors.table_ids.filtered(lambda t: t.active and not t.parent_id)
+        merged = Table.search_count([('parent_id', 'in', roots.ids)], limit=1)
+        if not merged:
+            return []
+        unmerged = []
+        groups, _roots = self._merged_tables(roots)
+        for root in roots:
+            children = groups.get(root.id) or Table
+            if not children or not self._table_occupancy(root):
+                continue  # no merge, or nobody there: offered table by table, released at seating
+            for child in self._leftover_merged_children(root, children):
+                child.set_parent_id(None, None, config.id)
+                unmerged.append({'id': child.id, 'parent_id': None, 'parent_side': None})
+        if unmerged:
+            for other in floors.pos_config_ids.filtered('module_pos_restaurant'):
+                if other.current_session_id:
+                    try:
+                        other._notify('FLOOR_PLAN_UPD', {
+                            'device_identifier': False,
+                            'session_id': other.current_session_id.id,
+                        })
+                    except Exception:  # noqa: BLE001 - never block the picker on the bus
+                        _logger.warning("Waitlist: could not notify floor plan update", exc_info=True)
+        return unmerged
+
+    @api.model
+    def _merged_member_guests(self, root, children, total):
+        """``{table_id: guests}``: the ``total`` guests of a merged group of tables, per table.
+
+        Waitlist guests are placed where the host seated them: a combined party spread over
+        its tables (``_combined_table_parts``: 7 at 4 + 4 -> 4 + 3), a guest seated at one of
+        the tables (e.g. the spare seat of table 106) at that table, a split part at its
+        table. Other guests (orders opened from the floor plan) fill the main table first,
+        then the others. Never more than ``total`` guests in all.
+        """
+        members = root | children
+        member_ids = set(members.ids)
+        placed = dict.fromkeys(members.ids, 0)
+        left = max(total, 0)
+
+        def put(table_id, guests):
+            nonlocal left
+            if table_id in placed and guests > 0 and left > 0:
+                guests = min(guests, left)
+                placed[table_id] += guests
+                left -= guests
+
+        entries = self.sudo().search([
+            ('state', '=', 'seated'),
+            '|', ('table_id', 'in', members.ids), ('table_ids', 'in', members.ids),
+        ], order='end_time, id')
+        for entry in entries:
+            if not entry._seating_active():
+                continue
+            parts = entry._split_parts()
+            if parts:
+                for part in parts.filtered(lambda p: p.table_id.id in member_ids and not p._part_paid()):
+                    put(part.table_id.id, part.guests)
+                continue
+            combined = entry._combined_table_parts()
+            if combined:
+                for table, guests in combined:
+                    put(table.id, guests)
+            else:
+                put(entry.table_id.id, max(entry.party_size, 1))
+        for member in members:  # the others: main table first
+            put(member.id, max((member.seats or 0) - placed[member.id], 0))
+        if left:
+            placed[root.id] += left  # more guests than seats: shown on the main table
+        return placed
 
     @api.model
     def _table_occupancy(self, tables):
@@ -1428,20 +1749,25 @@ class PosWaitlistEntry(models.Model):
         if not tables:
             return {}
         Order = self.env['pos.order'].sudo()
+        Table = self.env['restaurant.table'].sudo()
         Entry = self.sudo()
         busy = {}
+        # Merged child tables count with the table they are merged under (one group of seats).
+        groups, roots = self._merged_tables(tables)
+        all_ids = list(roots)
         split_parts = self.env['pos.waitlist.seat'].sudo().search([
-            ('table_id', 'in', tables.ids), ('entry_id.state', '=', 'seated'),
+            ('table_id', 'in', all_ids), ('entry_id.state', '=', 'seated'),
             ('entry_id.split_seating', '=', True),
         ])
         split_entries = split_parts.entry_id
         split_uuids = set(split_entries.seat_ids.mapped('pos_order_uuid')) - {False}
-        orders = Order.search([('table_id', 'in', tables.ids), ('state', '=', 'draft')])
+        orders = Order.search([('table_id', 'in', all_ids), ('state', '=', 'draft')])
         for order in orders:
             if order.uuid in split_uuids:
                 continue  # a split group's order: counted per part below
-            info = busy.setdefault(order.table_id.id, {
-                'reason': _("Table %s has an open order.", order.table_id.table_number), 'guests': 0,
+            root = Table.browse(roots[order.table_id.id])
+            info = busy.setdefault(root.id, {
+                'reason': _("Table %s has an open order.", root.table_number), 'guests': 0,
                 'since': order.create_date})
             info['guests'] += order.customer_count or 0
             info['since'] = min(info['since'] or order.create_date, order.create_date)
@@ -1450,7 +1776,8 @@ class PosWaitlistEntry(models.Model):
         # the host opened on their table from the floor plan (the seating's _seating_order).
         exclusive = set()
         linked = Entry.search([('pos_order_id', 'in', orders.ids)])
-        exclusive.update(linked.filtered(lambda e: e.share_table == 'private').pos_order_id.table_id.ids)
+        exclusive.update(roots[tid] for tid in
+                         linked.filtered(lambda e: e.share_table == 'private').pos_order_id.table_id.ids)
         unlinked = orders - linked.pos_order_id
         for table in unlinked.table_id:
             first = unlinked.filtered(lambda o: o.table_id == table).sorted(lambda o: (o.create_date, o.id))[:1]
@@ -1458,22 +1785,23 @@ class PosWaitlistEntry(models.Model):
                 ('state', '=', 'seated'), ('table_id', '=', table.id), ('end_time', '<=', first.create_date),
             ], order='end_time desc, id desc', limit=1)
             if seating.share_table == 'private' and seating._seating_order() == first:
-                exclusive.add(table.id)
+                exclusive.add(roots[table.id])
 
         since = fields.Datetime.now() - timedelta(minutes=TABLE_HOLD_MINUTES)
         holds = Entry.search([
             ('state', '=', 'seated'), ('end_time', '>=', since),
-            '|', ('table_id', 'in', tables.ids), ('table_ids', 'in', tables.ids),
+            '|', ('table_id', 'in', all_ids), ('table_ids', 'in', all_ids),
         ])
         for entry in split_entries:
             if not entry._seating_active():
                 continue
             for part in entry._split_parts():
-                if part.table_id not in tables:
-                    continue
-                info = busy.setdefault(part.table_id.id, {
+                if part.table_id.id not in roots or part._part_paid():
+                    continue  # another floor, or this part paid its own bill and left
+                root = Table.browse(roots[part.table_id.id])
+                info = busy.setdefault(root.id, {
                     'reason': _("Table %(table)s: %(guests)s guests of %(token)s's group are seated here.",
-                                table=part.table_id.table_number, guests=part.guests, token=entry.token),
+                                table=root.table_number, guests=part.guests, token=entry.token),
                     'guests': 0, 'since': entry.end_time})
                 info['guests'] += part.guests
                 info['since'] = min(info['since'] or entry.end_time, entry.end_time)
@@ -1485,13 +1813,22 @@ class PosWaitlistEntry(models.Model):
                 # tables of a combined seating are merged under the main one (left out of
                 # _seatable_tables) until that order is paid.
                 continue
-            for table in hold._seated_tables() & tables:
+            # The party's tables as seen here (merged ones count with their main table), main
+            # first. A combined party takes its seats table by table and the last table keeps
+            # whatever is left: 7 guests at 4 + 4 seats leave 1 seat free (on the merged group,
+            # or on the second table while not merged yet), never 0.
+            held = Table.browse(list(dict.fromkeys(
+                roots[t.id] for t in hold._seated_tables() if t.id in roots)))
+            remaining = max(hold.party_size, 1)
+            for index, table in enumerate(held):
                 info = busy.setdefault(table.id, {
                     'reason': _("Table %(table)s was just given to %(token)s.",
                                 table=table.table_number, token=hold.token),
                     'guests': 0, 'since': hold.end_time})
-                # A combined party fills every one of its tables.
-                info['guests'] += hold.party_size if len(hold._seated_tables()) == 1 else (table.seats or 0)
+                seats = self._group_seats(table, groups.get(table.id, Table))
+                guests = remaining if (index == len(held) - 1 or not seats) else min(seats, remaining)
+                info['guests'] += guests
+                remaining -= guests
                 if hold.share_table == 'private':
                     exclusive.add(table.id)
         for table_id in exclusive & set(busy):
@@ -1551,13 +1888,38 @@ class PosWaitlistEntry(models.Model):
         """
         tables = self._seatable_tables(config)
         occupancy = self._table_occupancy(tables)
+        groups, _roots = self._merged_tables(tables)
         party_size = max(int(party_size or 1), 1)
         hint_floors = hint_floors or self.env['restaurant.floor']
         rows = []
+        # (table, merged children shown with it, seats, busy info, guests, main table number)
+        units = []
         for table in tables:
-            seats = table.seats or 0
+            merged = groups.get(table.id) or table.browse()
             busy = occupancy.get(table.id)
-            guests = busy['guests'] if busy else 0
+            members = table | merged
+            if busy and merged and all(members.mapped('seats')):
+                # Merged tables in use: each table on its own, with the guests sitting there
+                # (e.g. 7 guests at 103 + 106 -> 103 4 / 4 full, 106 3 / 4 with 1 seat free).
+                placed = self._merged_member_guests(table, merged, busy['guests'])
+                for member in members:
+                    others = ' + '.join(str(n) for n in (members - member).mapped('table_number'))
+                    info = dict(busy, reason=_(
+                        "Table %(table)s (merged with %(others)s): %(guests)s / %(seats)s occupied.",
+                        table=member.table_number, others=others,
+                        guests=placed[member.id], seats=member.seats))
+                    units.append((member, member.browse(), member.seats, info, placed[member.id],
+                                  table.table_number if member != table else False))
+            elif merged and not busy:
+                # Nobody uses the merged tables any more (order paid / cancelled): a merge left
+                # over from that visit. Each table is free on its own again, never shown as
+                # merged; seating a guest there clears the old merge (pos_seat_guest).
+                for member in members:
+                    units.append((member, member.browse(), member.seats or 0, None, 0, False))
+            else:
+                units.append((table, merged, self._group_seats(table, merged), busy,
+                              busy['guests'] if busy else 0, False))
+        for table, merged, seats, busy, guests, merged_with in units:
             # A private party's table has no seats left for anyone else.
             free_seats = (0 if busy.get('exclusive') else max(seats - guests, 0)) if busy else seats
             if not busy:
@@ -1586,6 +1948,8 @@ class PosWaitlistEntry(models.Model):
                 'split_seats': split_seats,
                 'id': table.id,
                 'table_number': table.table_number,
+                'merged_numbers': merged.mapped('table_number'),
+                'merged_with': merged_with,
                 'floor_id': table.floor_id.id,
                 'floor_name': table.floor_id.name,
                 'floor_sequence': table.floor_id.sequence,
@@ -1926,6 +2290,8 @@ class PosWaitlistEntry(models.Model):
         """
         config = self.env['pos.config'].browse(int(config_id))
         config.check_access('read')
+        # An old merge (from a visit that is over) never makes a table look shared or taken.
+        unmerged = self._release_leftover_merges(config)
         entry = self.browse(int(entry_id)).exists() if entry_id else self.browse()
         if entry and entry.config_id == config:
             entry.check_access('read')
@@ -1949,6 +2315,7 @@ class PosWaitlistEntry(models.Model):
             'preferred_floor_id': entry.preferred_floor_id.id if entry else False,
             'preference_relaxed': data['preference_relaxed'],
             'party_size': entry.party_size if entry else 0,
+            'unmerged': unmerged,
         }
 
     @api.model
@@ -1984,11 +2351,12 @@ class PosWaitlistEntry(models.Model):
         config.check_access('read')
         entry = self.browse(int(entry_id)).exists()
 
-        def result(ok, message, state, table=False, shared=False, tables=None, merged=None):
+        def result(ok, message, state, table=False, shared=False, tables=None, merged=None, unmerged=None):
             return {
                 'ok': ok, 'message': message, 'state': state, 'table_id': table, 'shared': shared,
                 'table_ids': tables or ([table] if table else []),
                 'merged_tables': merged or [],
+                'unmerged_tables': unmerged or [],
                 'tables': self.get_seatable_tables(
                     config.id, entry.id if entry and entry.config_id == config else False),
                 'queue': self.get_pos_queue(config.id),
@@ -2014,6 +2382,9 @@ class PosWaitlistEntry(models.Model):
             return result(False, message, current)
 
         seatable = self._seatable_tables(config)
+        # Tables merged under a seatable one may take a guest willing to share (its free seats);
+        # the matching below decides, under the locks, what each table allows.
+        seatable |= seatable.browse(list(self._merged_tables(seatable)[1]))
         Table = self.env['restaurant.table'].sudo()
         raw_ids = table_id if isinstance(table_id, (list, tuple)) else [table_id]
         try:
@@ -2074,12 +2445,31 @@ class PosWaitlistEntry(models.Model):
                 return result(False, message, current)
             shared = match['status'] == MATCH_SHARED
 
+        # A merge left over from a finished visit: the chosen tables are free on their own.
+        released = self._release_stale_merges(tables, config)
+
         # The guest's own order: the POS opens a new order on the table with this uuid, so a
         # shared table keeps one order (and one bill) per party, never a combined one.
         entry.sudo().seat_ids.unlink()  # parts of an earlier split seating (entry reopened)
         entry.write({'state': 'seated', 'table_id': main.id, 'table_ids': [fields.Command.set(tables.ids)],
                      'shared_seating': shared, 'pos_order_uuid': str(uuid.uuid4()),
                      'pos_order_id': False, 'split_seating': False})  # notifies every POS
+
+        # Clear any stale child tables left merged under the chosen tables from an earlier
+        # visit so only the host's newly chosen tables are linked together. Never at a shared
+        # table (the merge belongs to the party already seated there, e.g. 7 guests at 4 + 4
+        # whose spare seat this guest takes), nor when the party needs the merged seats.
+        own_seats = tables.mapped('seats')
+        stale_children = Table.browse()
+        if not shared and all(own_seats) and sum(own_seats) >= party:
+            stale_children = Table.search([
+                ('parent_id', 'in', tables.ids),
+                ('id', 'not in', tables.ids),
+            ])
+        unmerged = list(released)
+        for child in stale_children:
+            child.set_parent_id(None, None, config.id)
+            unmerged.append({'id': child.id, 'parent_id': None, 'parent_side': None})
 
         merged = []
         extras = tables - main
@@ -2095,7 +2485,7 @@ class PosWaitlistEntry(models.Model):
             message = _("%(token)s seated at shared table %(table)s.", token=entry.token, table=main.table_number)
         else:
             message = _("%(token)s seated at table %(table)s.", token=entry.token, table=main.table_number)
-        res = result(True, message, 'seated', main.id, shared, tables.ids, merged)
+        res = result(True, message, 'seated', main.id, shared, tables.ids, merged, unmerged)
         res['order_uuid'] = entry.sudo().pos_order_uuid
         return res
 
@@ -2128,7 +2518,7 @@ class PosWaitlistEntry(models.Model):
         config.check_access('read')
         entry = self.browse(int(entry_id)).exists()
 
-        def result(ok, message, state, split_parts=None):
+        def result(ok, message, state, split_parts=None, unmerged=None):
             parts_out = split_parts or []
             return {
                 'ok': ok, 'message': message, 'state': state,
@@ -2136,6 +2526,7 @@ class PosWaitlistEntry(models.Model):
                 'table_ids': [p['table_id'] for p in parts_out],
                 'shared': bool(parts_out), 'split': bool(parts_out), 'split_parts': parts_out,
                 'merged_tables': [],
+                'unmerged_tables': unmerged or [],
                 'order_uuid': parts_out[0]['order_uuid'] if parts_out else False,
                 'tables': self.get_seatable_tables(
                     config.id, entry.id if entry and entry.config_id == config else False),
@@ -2181,7 +2572,9 @@ class PosWaitlistEntry(models.Model):
 
         Table = self.env['restaurant.table'].sudo()
         tables = Table.browse(table_ids)
-        if len(tables.exists()) != len(tables) or tables - self._seatable_tables(config):
+        seatable = self._seatable_tables(config)
+        seatable |= seatable.browse(list(self._merged_tables(seatable)[1]))  # merged ones too
+        if len(tables.exists()) != len(tables) or tables - seatable:
             return result(False, _("This table is no longer available on this Point of Sale."), current)
         for locked_id in sorted(tables.ids):
             self.env.cr.execute(
@@ -2204,6 +2597,8 @@ class PosWaitlistEntry(models.Model):
                                 table=table.table_number, free=row['split_seats'], guests=guests)
                 return result(False, message, current)
 
+        # A merge left over from a finished visit: those tables are free on their own.
+        released = self._release_stale_merges(tables, config)
         split_parts = [{'table_id': table_id, 'table_number': Table.browse(table_id).table_number,
                         'guests': guests, 'order_uuid': str(uuid.uuid4())} for table_id, guests in wanted]
         entry.sudo().seat_ids.unlink()  # parts of an earlier split seating (entry reopened)
@@ -2219,7 +2614,7 @@ class PosWaitlistEntry(models.Model):
         where = ', '.join(_("%(guests)s at Table %(table)s", guests=p['guests'], table=p['table_number'])
                           for p in split_parts)
         return result(True, _("%(token)s seated as a split group: %(where)s.", token=entry.token, where=where),
-                      'seated', split_parts)
+                      'seated', split_parts, released)
 
     @api.model
     def get_split_group(self, config_id, order_uuid):

@@ -1,0 +1,448 @@
+.o_home_menu_background {
+    // 'Home menu background' design is shared with enterprise login
+    // screens and it's located in './home_menu_background.scss'
+
+    // When applied on webclient (note: we do not specify the webclient class
+    // here to avoid breaking studio custom style)
+    // Navbar glass styling lives in navbar.scss.
+    &:not(.o_home_menu_background_custom):not(.o_in_studio) .o_main_navbar {
+        .o_dropdown_active,
+        > ul > li.show > a {
+            outline: none;
+        }
+    }
+
+    &.o_home_menu_background_custom .o_home_menu {
+        background: {
+            size: cover;
+            repeat: no-repeat;
+            position: center;
+        }
+    }
+
+    .o_menu_systray {
+        @include print-variable(o-navbar-badge-bg, $o-navbar-badge-bg);
+    }
+}
+
+.o_home_menu .o_home_menu_search_input {
+    // Desktop matches Enterprise: typing opens the command palette.
+    // The field stays on screen only on small devices.
+    @include media-breakpoint-up(md) {
+        position: absolute !important;
+        width: 1px !important;
+        height: 1px !important;
+        padding: 0 !important;
+        margin: -1px !important;
+        overflow: hidden !important;
+        clip: rect(0, 0, 0, 0) !important;
+        white-space: nowrap !important;
+        border: 0 !important;
+    }
+}
+
+.o_touch_device .o_home_menu {
+    scrollbar-width: none;
+
+    .o_home_menu_search_input {
+        border: $o-home-menu-input-border;
+
+        @include media-breakpoint-up(md) {
+            max-width: $o-home-menu-container-size !important;
+        }
+    }
+
+    .container {
+        min-height: 100vh;
+    }
+}
+
+// Workspace launcher palette (light). Dark values live in home_menu.dark.scss.
+.o_home_menu {
+    --hm-text: #0f172a;
+    --hm-muted: #475569;
+    --hm-accent: #{$o-enterprise-color};
+    --hm-accent-2: #0ea5a4;
+    --hm-accent-border: rgba($o-enterprise-color, .45);
+    --hm-card-bg: rgba(255, 255, 255, .85);
+    --hm-card-border: rgba(15, 23, 42, .08);
+    --hm-card-shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 4px 14px -6px rgba(15, 23, 42, .12);
+    --hm-card-shadow-hover: 0 18px 36px -16px rgba($o-enterprise-color, .45), 0 2px 6px rgba(15, 23, 42, .06);
+    --hm-icon-ring: rgba($o-enterprise-color, .22);
+    --hm-search-bg: rgba(255, 255, 255, .85);
+    --hm-kbd-bg: #f1f5f9;
+    --hm-count-bg: rgba($o-enterprise-color, .12);
+    --hm-caption-halo: 0 1px 0 rgba(255, 255, 255, .9), 0 0 8px rgba(255, 255, 255, .85);
+    // Icons float with a crisp contact shadow (no tile, no blur halo).
+    --hm-icon-shadow-1: rgba(15, 23, 42, .18);
+    --hm-icon-shadow-2: rgba(15, 23, 42, .14);
+    --hm-icon-shadow-hover: rgba($o-enterprise-color, .32);
+    // Hover plate: accent-tinted glass.
+    --hm-plate-bg: linear-gradient(165deg, rgba(238, 242, 255, .7), rgba(224, 231, 255, .45));
+    --hm-plate-border: rgba(lighten($o-enterprise-color, 6%), .2);
+    --hm-plate-shadow: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 16px 32px -18px rgba($o-enterprise-color, .45), 0 2px 6px -2px rgba(15, 23, 42, .08);
+    // Hover sparkle effect
+    --hm-spot: rgba(lighten($o-enterprise-color, 6%), .22);
+    --hm-sparkle-core: #ffffff;
+    --hm-sparkle-1: #f59e0b;
+    --hm-sparkle-2: #8b5cf6;
+    --hm-sparkle-3: #fbbf24;
+    --hm-sparkle-glow: rgba(245, 158, 11, .75);
+}
+
+// Star: grows from nothing with a quarter turn, flashes, fades out.
+@keyframes o_hm_twinkle {
+    0%, 100% {
+        opacity: 0;
+        transform: scale(0) rotate(-45deg);
+    }
+    35% {
+        opacity: 1;
+        transform: scale(1.15) rotate(0deg);
+    }
+    55% {
+        opacity: 1;
+        transform: scale(.85) rotate(20deg);
+    }
+    80% {
+        opacity: 0;
+        transform: scale(.3) rotate(45deg);
+    }
+}
+
+// Default wallpaper (backend only, the login screen keeps its own
+// background). A scrim over the image calms the ribbons so the apps stay
+// readable. Dark variant lives in home_menu.dark.scss.
+.o_web_client.o_home_menu_background:not(.o_home_menu_background_custom) {
+    --hm-wallpaper-scrim: rgba(244, 245, 250, .6);
+    --AppSwitcherDefaultBackground-backgroundImage:
+        linear-gradient(var(--hm-wallpaper-scrim), var(--hm-wallpaper-scrim)),
+        url("/zxs_entp_theme/static/src/img/home_menu_bg.jpg");
+    --AppSwitcherDefaultBackground-backgroundRepeat: no-repeat;
+    --AppSwitcherDefaultBackground-backgroundSize: cover;
+
+    background-color: #eef1f8;
+    background-position: center;
+}
+
+.o_home_menu {
+    font-size: $font-size-base;
+    scrollbar-color: #{rgba($body-color, .35)} transparent;
+
+    &::-webkit-scrollbar {
+        width: map-get($spacers, 2);
+    }
+
+    &::-webkit-scrollbar-thumb {
+        background: #{rgba($body-color, .35)};
+        border-radius: $border-radius-pill;
+    }
+
+    .container {
+        @include media-breakpoint-up(md) {
+            max-width: $o-home-menu-container-size !important;
+            padding-bottom: 3rem !important;
+        }
+    }
+
+    .o_hm_section {
+        gap: .75rem;
+        padding: 0 .25rem;
+        margin: 2.75rem 0 1.25rem;
+    }
+
+    .o_hm_section_label {
+        color: var(--hm-muted);
+        font-size: .75rem;
+        font-weight: 700;
+        letter-spacing: .12em;
+        text-transform: uppercase;
+    }
+
+    .o_hm_section_count {
+        color: var(--hm-accent);
+        background: var(--hm-count-bg);
+        font-size: .72rem;
+        font-weight: 700;
+        padding: .1rem .55rem;
+        border-radius: 999px;
+    }
+
+    .o_hm_section_rule {
+        flex: 1 1 auto;
+        height: 1px;
+        background: var(--hm-card-border);
+    }
+
+    .o_apps {
+        @include media-breakpoint-up(md) {
+            margin-left: -.5rem !important;
+            margin-right: -.5rem !important;
+        }
+    }
+
+    // App launcher: icons float with a crisp contact shadow. Hover shows an
+    // accent-tinted glass plate, lifts the icon and bursts sparkles.
+    .o_app {
+        position: relative;
+        padding: 1.1rem .5rem .9rem;
+        border-radius: 1.5rem;
+        background: transparent;
+        border: 1px solid transparent;
+        transition: background .25s ease, border-color .25s ease, box-shadow .25s ease;
+
+        // Spotlight + sparkle layer, behind the icon and caption.
+        .o_hm_sparkles {
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            border-radius: inherit;
+            pointer-events: none;
+            opacity: 0;
+            background: radial-gradient(ellipse 60% 55% at 50% 40%, var(--hm-spot), transparent 100%);
+            transition: opacity .3s ease;
+
+            // Each star = a soft coloured halo (the <i>) with a crisp
+            // four-point star on top (::before, white core).
+            i {
+                --s: 20px;
+                --c: var(--hm-sparkle-1);
+                position: absolute;
+                width: var(--s);
+                height: var(--s);
+                margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
+                border-radius: 50%;
+                background: radial-gradient(circle, var(--hm-sparkle-glow) 0, transparent 65%);
+                opacity: 0;
+                transform: scale(0);
+
+                &::before {
+                    content: "";
+                    position: absolute;
+                    inset: 0;
+                    background: radial-gradient(circle, var(--hm-sparkle-core) 0 10%, var(--c) 30%);
+                    clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
+                }
+            }
+
+            // Ring of stars around the icon (icon centre ~ 50% / 40%).
+            i:nth-child(1)  { top: 13%; left: 19%; --s: 30px; --d: 0s;    --t: 1.6s; }
+            i:nth-child(2)  { top: 8%;  left: 80%; --s: 22px; --d: .55s;  --t: 1.7s; --c: var(--hm-sparkle-2); }
+            i:nth-child(3)  { top: 46%; left: 9%;  --s: 18px; --d: .3s;   --t: 1.4s; --c: var(--hm-sparkle-3); }
+            i:nth-child(4)  { top: 42%; left: 90%; --s: 32px; --d: .85s;  --t: 1.6s; }
+            i:nth-child(5)  { top: 4%;  left: 52%; --s: 14px; --d: 1.05s; --t: 1.5s; --c: var(--hm-sparkle-3); }
+            i:nth-child(6)  { top: 72%; left: 14%; --s: 24px; --d: .7s;   --t: 1.8s; --c: var(--hm-sparkle-2); }
+            i:nth-child(7)  { top: 70%; left: 86%; --s: 20px; --d: .15s;  --t: 1.5s; --c: var(--hm-sparkle-3); }
+            i:nth-child(8)  { top: 24%; left: 94%; --s: 12px; --d: 1.2s;  --t: 1.3s; --c: var(--hm-sparkle-2); }
+            i:nth-child(9)  { top: 28%; left: 6%;  --s: 12px; --d: .45s;  --t: 1.3s; }
+            i:nth-child(10) { top: 91%; left: 32%; --s: 14px; --d: .95s;  --t: 1.6s; --c: var(--hm-sparkle-3); }
+            i:nth-child(11) { top: 90%; left: 68%; --s: 16px; --d: .25s;  --t: 1.7s; }
+            i:nth-child(12) { top: 60%; left: 4%;  --s: 11px; --d: 1.3s;  --t: 1.4s; --c: var(--hm-sparkle-2); }
+        }
+
+        .o_hm_icon_wrap {
+            width: $o-home-menu-app-icon-size;
+            height: $o-home-menu-app-icon-size;
+            flex: 0 0 auto;
+            transition: transform .35s cubic-bezier(.34, 1.56, .64, 1);
+        }
+
+        // The old blurred copy made the launcher look foggy: hidden.
+        .o_hm_icon_glow {
+            display: none;
+        }
+
+        .o_app_icon {
+            width: 100%;
+            height: 100%;
+            aspect-ratio: 1;
+            padding: 0;
+            object-fit: contain;
+            border-radius: 22% !important;
+            filter: drop-shadow(0 1px 1px var(--hm-icon-shadow-1)) drop-shadow(0 6px 8px var(--hm-icon-shadow-2));
+            transition: filter .3s ease;
+
+            .oi {
+                font-size: $o-home-menu-app-icon-size * .45;
+            }
+        }
+
+        .o_caption {
+            position: relative;
+            margin-top: .9rem;
+            color: var(--hm-text);
+            font-size: .9rem;
+            font-weight: 600;
+            letter-spacing: -.005em;
+            text-shadow: var(--hm-caption-halo);
+            transition: color .2s ease;
+        }
+
+        &:hover, &.o_focused {
+            background: var(--hm-plate-bg);
+            border-color: var(--hm-plate-border);
+            box-shadow: var(--hm-plate-shadow);
+
+            .o_hm_sparkles {
+                opacity: 1;
+
+                i {
+                    animation: o_hm_twinkle var(--t, 1.6s) ease-in-out var(--d, 0s) infinite;
+                }
+            }
+
+            .o_hm_icon_wrap {
+                transform: translateY(-5px) scale(1.07);
+            }
+
+            .o_app_icon {
+                filter: drop-shadow(0 2px 2px var(--hm-icon-shadow-1)) drop-shadow(0 12px 14px var(--hm-icon-shadow-hover));
+            }
+
+            .o_caption {
+                color: var(--hm-accent);
+            }
+        }
+
+        &:active .o_hm_icon_wrap {
+            transform: translateY(-2px) scale(.97);
+            transition-duration: .08s;
+        }
+
+        &:focus-visible {
+            outline: 0;
+        }
+
+        &.o_focused {
+            border-color: var(--hm-accent-border);
+            box-shadow: 0 0 0 3px var(--hm-icon-ring), var(--hm-plate-shadow);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            &, .o_hm_icon_wrap, .o_app_icon {
+                transition: none;
+            }
+
+            // Keep the spotlight and a few still stars, drop the motion.
+            &:hover, &.o_focused {
+                .o_hm_sparkles i {
+                    animation: none;
+                    opacity: .9;
+                    transform: scale(.8);
+                }
+            }
+        }
+
+        @include media-breakpoint-down(md) {
+            padding: .6rem .15rem .5rem;
+            border-radius: 1.1rem;
+
+            .o_hm_icon_wrap {
+                width: $o-home-menu-app-icon-size-sm;
+                height: $o-home-menu-app-icon-size-sm;
+            }
+
+            .o_app_icon .oi {
+                font-size: $o-home-menu-app-icon-size-sm * .45;
+            }
+
+            .o_caption {
+                margin-top: .55rem;
+            }
+        }
+    }
+
+    .o_dragged_app {
+        transition: transform 0.5s;
+        transform: rotate(4deg);
+        box-shadow: var(--hm-card-shadow-hover);
+    }
+
+    // iOS iPhone list layout due to Apple AppStore review
+    @include media-breakpoint-down(md) {
+        &.o_ios_app {
+            .o_apps {
+                flex-direction: column;
+                font-size: $o-home-menu-font-size-base * 1.25;
+                margin-top: map-get($spacers, 1);
+                padding: 0 map-get($spacers, 2);
+
+                > *, .o_app {
+                    width: 100%;
+                }
+            }
+
+            .o_app {
+                flex-direction: row !important;
+                justify-content: initial !important;
+                padding: map-get($spacers, 3) map-get($spacers, 4) !important;
+            }
+
+            .o_hm_icon_wrap {
+                flex: 0 0 auto;
+                margin-right: map-get($spacers, 4);
+            }
+
+            .o_caption {
+                margin-top: 0;
+                text-align: start !important;
+            }
+        }
+
+        &:not(.o_ios_app) .o_caption {
+            font-size: $font-size-sm;
+            font-weight: $font-weight-bold;
+        }
+    }
+}
+
+// Custom wallpaper: keep icons and text readable on any image.
+// The image gets a light tint, and everything on top of it sits on
+// near-opaque frosted panels instead of directly on the picture.
+.o_home_menu_background_custom .o_home_menu {
+    --hm-card-bg: rgba(255, 255, 255, .9);
+    --hm-search-bg: rgba(255, 255, 255, .92);
+    --hm-card-border: rgba(255, 255, 255, .6);
+    --hm-card-shadow: 0 1px 2px rgba(15, 23, 42, .08), 0 8px 24px -10px rgba(15, 23, 42, .35);
+    --hm-wallpaper-scrim: rgba(15, 23, 42, .2);
+
+    background-color: $o-gray-200;
+    background-image:
+        linear-gradient(var(--hm-wallpaper-scrim), var(--hm-wallpaper-scrim)),
+        var(--hm-wallpaper, none);
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+
+    .o_hm_section {
+        padding: .55rem 1rem;
+        background: var(--hm-card-bg);
+        border: 1px solid var(--hm-card-border);
+        border-radius: 999px;
+        box-shadow: var(--hm-card-shadow);
+        backdrop-filter: blur(18px) saturate(1.2);
+    }
+
+    .o_app {
+        .o_caption {
+            display: inline-block;
+            width: auto !important;
+            max-width: 100%;
+            padding: .15rem .65rem;
+            background: var(--hm-card-bg);
+            border-radius: 999px;
+            box-shadow: var(--hm-card-shadow);
+        }
+
+        &:hover, &.o_focused {
+            backdrop-filter: blur(14px);
+        }
+    }
+
+    .o_no_result {
+        display: inline-block;
+        padding: .5rem 1rem;
+        background: var(--hm-card-bg);
+        border-radius: .75rem;
+    }
+}

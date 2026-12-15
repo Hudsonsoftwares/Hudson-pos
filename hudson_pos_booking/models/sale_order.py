@@ -3,7 +3,7 @@
 
 import logging
 
-from odoo import models
+from odoo import _, models
 
 _logger = logging.getLogger(__name__)
 
@@ -55,9 +55,25 @@ class PaymentTransaction(models.Model):
                             invoices.action_post()
                     except Exception as err:
                         _logger.warning("Error invoicing SO %s on payment transaction %s: %s", so_sudo.id, tx.id, err)
+                if booking.state == 'pending_payment':
+                    try:
+                        # Savepoint: if the slot was taken meanwhile (double booking), the
+                        # write is fully undone instead of saving a conflicting booking.
+                        with self.env.cr.savepoint():
+                            booking.write({'state': 'confirmed'})
+                    except Exception as err:
+                        _logger.warning("Paid booking %s could not be confirmed: %s", booking.id, err)
+                        booking.message_post(body=_(
+                            "Payment received but the booking could not be confirmed: %s "
+                            "Please contact the guest and assign another table or time.", err))
+                        booking.activity_schedule(
+                            'mail.mail_activity_data_todo',
+                            summary=_("Paid booking needs a new table/time"),
+                            note=str(err),
+                            user_id=(booking.staff_user_id or booking.appointment_type_id.create_uid or self.env.user).id,
+                        )
+                        continue
                 try:
-                    if booking.state == 'pending_payment':
-                        booking.write({'state': 'confirmed'})
                     if booking.state in ('confirmed', 'checked_in') and not booking.confirmation_sent:
                         booking._send_booking_confirmation_notifications()
                 except Exception as err:

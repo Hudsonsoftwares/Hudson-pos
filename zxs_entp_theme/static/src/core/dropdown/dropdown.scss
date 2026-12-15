@@ -1,0 +1,156 @@
+// = Dropdowns (all apps)
+// ============================================================================
+// Floating "card" menus: rounded corners, layered soft shadow, inset rounded
+// rows with a brand-tinted hover. Uses theme variables only so the dark
+// bundle (which recompiles this file) flips the colours automatically.
+
+$zxs-dd-accent: $o-brand-primary;
+
+.dropdown-menu {
+    --dropdown-border-radius: .75rem;
+    --dropdown-inner-border-radius: .7rem;
+    --dropdown-padding-x: .375rem;
+    --dropdown-padding-y: .375rem;
+    // Wide enough left gutter for Odoo's "check" mark on selected items.
+    --dropdown-item-padding-x: 1.5rem;
+    --dropdown-item-padding-y: .45rem;
+    --dropdown-border-color: #{rgba($o-black, .08)};
+    --dropdown-divider-bg: #{rgba($o-black, .07)};
+    --dropdown-header-color: #{$o-gray-600};
+    --dropdown-link-hover-bg: #{rgba($zxs-dd-accent, .08)};
+    --dropdown-link-active-bg: #{rgba($zxs-dd-accent, .14)};
+    --dropdown-link-active-color: #{$o-main-text-color};
+    // Literal black: $o-black flips to white in the dark bundle.
+    --dropdown-box-shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 12px 32px -8px rgba(0, 0, 0, .22);
+
+    padding: var(--dropdown-padding-y) var(--dropdown-padding-x);
+    border-color: var(--dropdown-border-color);
+    border-radius: var(--dropdown-border-radius);
+    box-shadow: var(--dropdown-box-shadow);
+    animation: zxs_dropdown_in .14s ease-out;
+
+    .dropdown-item {
+        border-radius: .5rem;
+        transition: background-color .12s ease, color .12s ease;
+
+        &:hover, &.focus, &:focus-visible {
+            background-color: var(--dropdown-link-hover-bg);
+            color: var(--dropdown-link-hover-color, inherit);
+        }
+
+        &.active, &.selected, &:active {
+            background-color: var(--dropdown-link-active-bg);
+            color: var(--dropdown-link-active-color);
+        }
+
+        &.selected {
+            font-weight: 500;
+        }
+    }
+
+    // Keep Odoo's check mark inside the row (rows are rounded and often
+    // text-truncate, which clips anything hanging outside).
+    :not(.dropstart) > .dropdown-item:is(.active, .selected):not(.dropdown-item_active_noarrow)::before {
+        left: .4rem;
+        transform: translateY(50%);
+        color: $zxs-dd-accent;
+    }
+
+    .dropdown-header {
+        padding: .5rem .75rem .3rem;
+        font-size: .7rem;
+        font-weight: 600;
+        letter-spacing: .06em;
+        text-transform: uppercase;
+        color: var(--dropdown-header-color);
+    }
+
+    .dropdown-divider {
+        margin: .375rem .25rem;
+        opacity: 1;
+    }
+}
+
+@keyframes zxs_dropdown_in {
+    from {
+        opacity: 0;
+        transform: translateY(-4px) scale(.98);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dropdown-menu {
+        animation: none;
+    }
+}
+
+// = Company switcher menu
+// ============================================================================
+.o_switch_company_menu_dropdown {
+    min-width: 21rem;
+    padding: .5rem;
+
+    // Search row
+    > .d-flex:first-child {
+        padding-bottom: .5rem;
+        margin-bottom: .375rem !important;
+        border-bottom: 1px solid var(--dropdown-divider-bg);
+
+        .form-control {
+            border-radius: .5rem;
+            background-color: rgba($o-black, .03);
+            border-color: rgba($o-black, .08);
+
+            &:focus-within {
+                border-color: rgba($zxs-dd-accent, .5);
+                box-shadow: 0 0 0 3px rgba($zxs-dd-accent, .12);
+            }
+        }
+    }
+
+    .o_switch_company_menu_items {
+        gap: 2px !important;
+
+        .o_switch_company_item {
+            height: 36px;
+            border-radius: .5rem;
+            overflow: hidden;
+
+            &.focus, &.focus > * {
+                background-color: var(--dropdown-link-hover-bg);
+            }
+
+            // Current company: accent bar + tint
+            &.bg-primary-subtle {
+                background-color: rgba($zxs-dd-accent, .1) !important;
+                box-shadow: inset 3px 0 0 $zxs-dd-accent;
+
+                .company_label {
+                    font-weight: 600;
+                    color: $o-main-text-color !important;
+                }
+            }
+
+            &.alert-light:not(.bg-primary-subtle) {
+                background-color: transparent;
+            }
+        }
+
+        .log_into {
+            border-radius: 0;
+        }
+    }
+
+    .o_switch_company_menu_buttons {
+        margin-top: .375rem;
+        border-top: 1px solid var(--dropdown-divider-bg);
+
+        .btn {
+            border-radius: .5rem;
+        }
+    }
+}

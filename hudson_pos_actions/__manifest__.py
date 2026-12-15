@@ -31,6 +31,7 @@
         'point_of_sale._assets_pos': [
             'hudson_pos_actions/static/src/scss/pos_actions_modal.scss',
             'hudson_pos_actions/static/src/js/control_buttons_patch.js',
+            'hudson_pos_actions/static/src/js/product_info_guard.js',
             'hudson_pos_actions/static/src/xml/control_buttons.xml',
             # No "Odoo" branding in any POS (retail or restaurant): logo, dialogs.
             'hudson_pos_actions/static/src/debrand/pos_debrand.scss',

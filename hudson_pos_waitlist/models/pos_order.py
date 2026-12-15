@@ -8,7 +8,7 @@ waitlist estimate (``pos.waitlist.entry._queue_wait_estimates``) reads that stat
 request. These hooks only tell the open POS Waitlist screens and backend Waitlist views to
 reload when it changes (the guest status page polls by itself).
 """
-from odoo import api, models
+from odoo import api, fields, models
 
 from .pos_waitlist_entry import EVENT_UPDATED
 
@@ -108,14 +108,67 @@ class PosOrder(models.Model):
             or ('table_id' in vals and (vals['table_id'] or False) != o.table_id.id)))
         floors = changed.table_id.floor_id
         res = super().write(vals)
+        if vals.get('state') and vals['state'] != 'draft':
+            changed._waitlist_release_merged_tables()
         notify_waitlist_floors(self.env, floors | changed.table_id.floor_id)
         return res
+
+    def _waitlist_release_merged_tables(self):
+        """Unmerge the tables of a group nobody uses any more.
+
+        The POS unmerges a table's children only after a payment on its own screen
+        (pos_restaurant ``afterOrderValidation``); an order cancelled, or paid elsewhere,
+        leaves them merged, and the waitlist would keep offering 103 + 106 as one table.
+        Once the group has no open order and no waitlist party holding it, every table is
+        released on its own again.
+        """
+        Table = self.env['restaurant.table'].sudo()
+        Entry = self.env['pos.waitlist.entry'].sudo()
+        done = self.sudo().filtered(lambda o: o.state != 'draft')
+        tables = done.table_id
+        # Every table of the waitlist seating these orders belong to: the last part of a
+        # split group paid at table 110 also frees its part at 106 merged under 103.
+        uuids = [u for u in done.mapped('uuid') if u]
+        if uuids:
+            seatings = Entry.search([('pos_order_uuid', 'in', uuids)])
+            seatings |= self.env['pos.waitlist.seat'].sudo().search([('pos_order_uuid', 'in', uuids)]).entry_id
+            tables |= seatings.table_id | seatings.table_ids | seatings.seat_ids.table_id
+        roots = Table
+        for table in tables:
+            root = table
+            while root.parent_id:
+                root = root.parent_id
+            roots |= root
+        for root in roots:
+            groups, _roots = Entry._merged_tables(root)
+            children = groups.get(root.id) or Table
+            if children and not Entry._table_occupancy(root):
+                config = (done.filtered(lambda o: o.table_id in (root | children))[:1] or done[:1]).config_id
+                for child in children:
+                    child.set_parent_id(None, None, config.id)
 
 
 class RestaurantTable(models.Model):
     _inherit = 'restaurant.table'
 
+    # When the table was last merged under another one (floor plan merge or combined waitlist
+    # seating): tells a merge made for the guests there now from one left over from an
+    # earlier visit (pos.waitlist.entry._leftover_merged_children). write_date is no use:
+    # saving the floor plan rewrites every table.
+    waitlist_merged_at = fields.Datetime(string="Merged At", readonly=True, copy=False)
+
     def write(self, vals):
+        if 'parent_id' in vals and 'waitlist_merged_at' not in vals:
+            # Only tables whose merge really changes: replaying the same merge (the POS
+            # re-sends set_parent_id) must not make an old merge look new. Transaction time,
+            # like the orders' create_date it is compared with.
+            new_parent = vals['parent_id'] or False
+            if isinstance(new_parent, models.BaseModel):
+                new_parent = new_parent.id
+            changed = self.sudo().filtered(lambda t: t.parent_id.id != new_parent)
+            if changed:
+                super(RestaurantTable, changed).write(
+                    {'waitlist_merged_at': self.env.cr.now() if new_parent else False})
         if not _TABLE_CAPACITY_FIELDS & set(vals):
             return super().write(vals)
         floors = self.sudo().floor_id

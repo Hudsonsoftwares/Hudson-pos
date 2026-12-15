@@ -85,7 +85,7 @@ class TestWaitlistJoin(WaitlistCommon):
         self.assertEqual(self.Entry.search_count([('config_id', '=', self.config_a.id)]), 1)
 
     def test_rejoin_allowed_after_entry_is_done(self):
-        for state in ('seated', 'cancelled', 'left', 'no_show'):
+        for state in ('seated', 'cancelled', 'no_show'):
             entry, created = self.join()
             self.assertTrue(created)
             entry.state = state
@@ -112,7 +112,7 @@ class TestWaitlistJoin(WaitlistCommon):
                          ('W-015', 'waiting', visit1.queue_date))
         self.assertNotEqual(visit2.sudo().access_token, visit1.sudo().access_token)
         self.assertEqual(visit1.state, 'seated', "the earlier visit keeps its own history")
-        for closed in ('cancelled', 'left', 'no_show'):
+        for closed in ('cancelled', 'no_show'):
             visit2.state = closed
             visit2, created = self.join(phone='+91 95501 00001')
             self.assertTrue(created, f"{closed} closes the visit")
@@ -544,7 +544,7 @@ class TestWaitlistTrackingLink(HttpCase, WaitlistCommon):
         self.assertTracking(self.form(self.config_a), entry)
 
     def test_hidden_once_entry_is_done(self):
-        for state in ('seated', 'cancelled', 'left', 'no_show'):
+        for state in ('seated', 'cancelled', 'no_show'):
             entry = self.join_via_form(self.config_a)
             self.assertTracking(self.form(self.config_a), entry)
             entry.state = state
@@ -606,29 +606,29 @@ class TestWaitlistTrackingLink(HttpCase, WaitlistCommon):
         name = PosWaitlistController._tracking_cookie_name(config)
         return next((c.value for c in self.opener.cookies if c.name == name), None)
 
-    def test_left_visit_stays_left_and_is_never_reused(self):
+    def test_no_show_visit_stays_closed_and_is_never_reused(self):
         entry = self.join_via_form(self.config_a)
         access_token = entry.sudo().access_token
         self.assertEqual(self.tracking_cookie(self.config_a), access_token)
-        result = self.Entry.pos_change_state(self.config_a.id, entry.id, 'waiting', 'left')
+        result = self.Entry.pos_change_state(self.config_a.id, entry.id, 'waiting', 'no_show')
         self.assertTrue(result['ok'], result['message'])
 
-        # Tracking page: clearly Left, never active again, with the way back to the QR join form.
+        # Tracking page: clearly No Show, never active again, with the way back to the QR join form.
         page = self.url_open(f'/waitlist/s/{access_token}')
         self.assertEqual(page.status_code, 200)
         self.assertEqual(page.headers.get('Cache-Control'), 'no-store, max-age=0')
-        self.assertIn('data-state="left"', page.text)
+        self.assertIn('data-state="no_show"', page.text)
         self.assertIn('This waitlist entry is closed', page.text)
         self.assertIn('id="wl_join_again"', page.text)
         self.assertIn(f'href="/waitlist/join/{self.config_a.waitlist_token}?new=1"', page.text)
         status = self.url_open(f'/waitlist/s/{access_token}/json').json()
         self.assertEqual((status['state'], status['state_label'], status['active'], status['seating_active']),
-                         ('left', 'Left', False, False))
+                         ('no_show', 'No Show', False, False))
         # The old token is no longer this browser's visit: cookie dropped, never tracked again.
         self.assertIsNone(self.tracking_cookie(self.config_a))
         self.assertFalse(self.Entry._get_active_tracking_entry(self.config_a, access_token))
 
-        # Browser Back to the join form: no "Track My Waitlist" for the Left visit, and a copy
+        # Browser Back to the join form: no "Track My Waitlist" for the No Show visit, and a copy
         # restored from the back / forward cache reloads from the server.
         form = self.form(self.config_a)
         self.assertNoTracking(form)
@@ -636,19 +636,19 @@ class TestWaitlistTrackingLink(HttpCase, WaitlistCommon):
         # Submitting the join form again (even the old restored one) starts a NEW visit.
         again = self.join_via_form(self.config_a)
         self.assertNotEqual(again, entry)
-        self.assertEqual((entry.state, again.state), ('left', 'waiting'))
+        self.assertEqual((entry.state, again.state), ('no_show', 'waiting'))
         self.assertNotEqual(again.token, entry.token)
         self.assertNotEqual(again.sudo().access_token, access_token)
         self.assertEqual(again.partner_id, entry.partner_id, "same phone: same customer")
         self.assertEqual(self.tracking_cookie(self.config_a), again.sudo().access_token)
-        # Reopening the old Left link shows the old visit only and keeps the new one tracked.
-        self.assertIn('data-state="left"', self.url_open(f'/waitlist/s/{access_token}').text)
+        # Reopening the old No Show link shows the old visit only and keeps the new one tracked.
+        self.assertIn('data-state="no_show"', self.url_open(f'/waitlist/s/{access_token}').text)
         self.assertEqual(self.tracking_cookie(self.config_a), again.sudo().access_token)
         self.assertTracking(self.form(self.config_a), again)
-        self.assertEqual(entry.state, 'left')
+        self.assertEqual(entry.state, 'no_show')
 
     def test_cookie_of_closed_visit_is_forgotten(self):
-        for state in ('left', 'cancelled', 'no_show', 'seated'):
+        for state in ('cancelled', 'no_show', 'seated'):
             entry = self.join_via_form(self.config_a)
             self.assertEqual(self.tracking_cookie(self.config_a), entry.sudo().access_token)
             entry.state = state
@@ -748,7 +748,7 @@ class TestWaitlistFindMyPlace(HttpCase, WaitlistCommon):
 
     def test_done_entries_not_recovered(self):
         entry, _c = self.join()
-        for state in ('seated', 'cancelled', 'left', 'no_show'):
+        for state in ('seated', 'cancelled', 'no_show'):
             entry.state = state
             res = self.find(self.config_a, '+91 95501 00001')
             self.assertEqual(res.status_code, 200)

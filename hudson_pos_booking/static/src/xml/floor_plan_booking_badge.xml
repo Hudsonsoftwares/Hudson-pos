@@ -44,6 +44,10 @@
 
     <!-- Booking Tab in POS Top Navbar -->
     <t t-inherit="point_of_sale.Navbar" t-inherit-mode="extension">
+        <!-- Only Booking is highlighted on the booking screen, not Orders as well. -->
+        <xpath expr="//button[hasclass('orders-button')]" position="attributes">
+            <attribute name="t-att-class">{'active': this.mainButton === 'order' and this.pos.router.currentScreen() !== 'BookingScreen', 'text-muted': this.pos.getOrder()?.isFilledDirectSale}</attribute>
+        </xpath>
         <xpath expr="//button[hasclass('orders-button')]" position="after">
             <button t-if="this.pos.config.use_booking"
                     class="booking-button btn btn-outline-secondary btn-lg lh-lg"

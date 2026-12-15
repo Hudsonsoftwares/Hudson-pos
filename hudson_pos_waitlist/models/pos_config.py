@@ -98,12 +98,18 @@ class PosConfig(models.Model):
         self.ensure_one()
         if self.waitlist_max_party_size > 0:
             return self.waitlist_max_party_size
-        tables = self.env['pos.waitlist.entry'].sudo()._seatable_tables(self)
-        if not tables or any(not t.seats for t in tables):
+        Entry = self.env['pos.waitlist.entry'].sudo()
+        tables = Entry._seatable_tables(self)
+        if not tables:
             return 0
+        # Tables merged under another one (combined seating) still count, with that table.
+        groups, _roots = Entry._merged_tables(tables)
         seats_per_floor = {}
         for table in tables:
-            seats_per_floor[table.floor_id] = seats_per_floor.get(table.floor_id, 0) + table.seats
+            seats = Entry._group_seats(table, groups.get(table.id) or table.browse())
+            if not seats:
+                return 0
+            seats_per_floor[table.floor_id] = seats_per_floor.get(table.floor_id, 0) + seats
         return max(seats_per_floor.values())
 
     # ------------------------------------------------------------------
@@ -216,7 +222,8 @@ class PosConfig(models.Model):
                 'message': _("QR Self Join code for %(pos)s now points to %(url)s",
                              pos=self.name, url=self.qr_code_url),
                 'type': 'success',
-                'sticky': False,
+                # Stays until closed so the link can be selected and copied from the message.
+                'sticky': True,
                 'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'},
             },
         }

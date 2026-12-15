@@ -41,11 +41,35 @@ patch(PosStore.prototype, {
         }
     },
 
+    navigateToOrderScreen(order) {
+        // Orders opened before BookingScreen stopped being stored on the order may still
+        // remember it: send Register to the order itself, not back to the bookings.
+        if (order?.uiState?.screen_data?.value?.name === "BookingScreen") {
+            order.setScreenData({ name: "ProductScreen", props: { orderUuid: order.uuid } });
+        }
+        return super.navigateToOrderScreen(...arguments);
+    },
+
     removeOrder(order, removeFromServer = true) {
         if (!this.syncAllOrdersDebounced && typeof this.syncAllOrders === "function") {
             this.syncAllOrdersDebounced = debounce(this.syncAllOrders.bind(this), 100);
         }
         return super.removeOrder(...arguments);
+    },
+
+    async setTable(table, orderUuid = null) {
+        await super.setTable(...arguments);
+        const order = this.getOrder();
+        if (
+            this.config.use_presets &&
+            this.config.default_preset_id &&
+            order &&
+            order.table_id &&
+            !order.preset_id &&
+            !order.isRefund
+        ) {
+            order.setPreset(this.config.default_preset_id);
+        }
     },
 
     _setupBookingBusListener() {
@@ -64,6 +88,16 @@ patch(PosStore.prototype, {
 
     _onRemoteBookingUpdate(payload) {
         if (!payload || !payload.booking_data) return;
+        const b = payload.booking_data["appointment.booking"]?.[0] || payload.booking_data;
+        if (b && b.id) {
+            this._lastBookingBusSig ||= {};
+            const tables = Array.isArray(b.table_ids) ? b.table_ids.join(",") : "";
+            const sig = `${b.state || ""}|${b.start_datetime || ""}|${b.end_datetime || ""}|${b.duration || ""}|${b.party_size || ""}|${tables}|${b.write_date || ""}`;
+            if (this._lastBookingBusSig[b.id] === sig) {
+                return;
+            }
+            this._lastBookingBusSig[b.id] = sig;
+        }
         upsertBooking(this, payload.booking_data);
     },
 
@@ -132,30 +166,33 @@ patch(PosStore.prototype, {
                 const used = usedQtyMap.get(numPid) || 0;
                 const remainingPreQty = Math.max(0, preQty - used);
 
-                if (remainingPreQty > 0 || line.is_booking_prepaid || preorderMap.has(numPid)) {
-                    const lineQty = parseFloat(line.qty) || 0;
-                    const matchQty = Math.min(lineQty, remainingPreQty > 0 ? remainingPreQty : lineQty);
-                    usedQtyMap.set(numPid, used + matchQty);
-
-                    line.is_booking_prepaid = true;
-                    if (typeof line.setDiscount === "function") {
-                        line.setDiscount(100);
+                // Only the pre-ordered quantity is free: extra portions of the same dish
+                // ordered at the table are charged. A line holding more than the prepaid
+                // quantity gets a partial discount (prepaid qty / line qty).
+                const lineQty = parseFloat(line.qty) || 0;
+                const matchQty = lineQty > 0 ? Math.min(lineQty, remainingPreQty) : 0;
+                const setLineDiscount = (pct) => {
+                    const apply = (l) => (typeof l.setDiscount === "function" ? l.setDiscount(pct) : (l.discount = pct));
+                    apply(line);
+                    for (const cl of line.combo_line_ids || []) apply(cl);
+                };
+                if (matchQty <= 0) {
+                    if (line.is_booking_prepaid) {
+                        // Was marked prepaid earlier but the prepaid quantity is used up now.
+                        line.is_booking_prepaid = false;
+                        setLineDiscount(0);
+                    }
+                    continue;
+                }
+                usedQtyMap.set(numPid, used + matchQty);
+                line.is_booking_prepaid = true;
+                setLineDiscount(Math.round((matchQty / lineQty) * 10000) / 100);
+                const noteText = "Prepaid Online (Booking #" + booking.id + ")";
+                if (!line.customer_note || !line.customer_note.includes("Prepaid Online")) {
+                    if (typeof line.setCustomerNote === "function") {
+                        line.setCustomerNote(noteText);
                     } else {
-                        line.discount = 100;
-                    }
-                    if (line.combo_line_ids) {
-                        for (const cl of line.combo_line_ids) {
-                            if (typeof cl.setDiscount === "function") cl.setDiscount(100);
-                            else cl.discount = 100;
-                        }
-                    }
-                    const noteText = "Prepaid Online (Booking #" + booking.id + ")";
-                    if (!line.customer_note || !line.customer_note.includes("Prepaid Online")) {
-                        if (typeof line.setCustomerNote === "function") {
-                            line.setCustomerNote(noteText);
-                        } else {
-                            line.customer_note = noteText;
-                        }
+                        line.customer_note = noteText;
                     }
                 }
             }
@@ -197,10 +234,35 @@ patch(PosStore.prototype, {
 
     async loadBookingIntoTable(booking, table) {
         if (!booking || !table) return;
+        // A double tap on "Check in" must not check in / add the pre-ordered dishes twice.
+        this._bookingsLoading ||= new Set();
+        if (this._bookingsLoading.has(booking.id)) return;
+        this._bookingsLoading.add(booking.id);
+        try {
+            return await this._loadBookingIntoTable(booking, table);
+        } finally {
+            this._bookingsLoading.delete(booking.id);
+        }
+    },
 
-        // 1. Check in booking if confirmed
-        if (booking.state === "confirmed") {
-            await this.updateBookingFromPos(booking.id, { state: "checked_in" });
+    async _loadBookingIntoTable(booking, table) {
+        // 1. Refuse terminal/inactive states and check in confirmed bookings transactionally.
+        if (["cancelled", "no_show", "checked_out"].includes(booking.state)) {
+            this.dialog.add(AlertDialog, {
+                title: _t("Check-In Refused"),
+                body: _t("Cannot open an order for a booking that is already checked out, cancelled, or marked No Show."),
+            });
+            return;
+        }
+        if (["confirmed", "booked", "pending_payment"].includes(booking.state)) {
+            const res = await this.updateBookingFromPos(booking.id, { state: "checked_in" });
+            const updated = res?.["appointment.booking"]?.[0];
+            if (!res || !updated || updated.state !== "checked_in") {
+                return;
+            }
+            booking = this.models?.["appointment.booking"]?.get?.(booking.id) || updated;
+        } else if (booking.state !== "checked_in") {
+            return;
         }
 
         // 2. Clear any lingering stale draft order from table that is NOT for this booking
@@ -253,7 +315,7 @@ patch(PosStore.prototype, {
                 (parseFloat(booking.prepaid_food_total || booking.food_order_total) > 0) ||
                 (Array.isArray(booking.food_order_details) && booking.food_order_details.length > 0)
             );
-            const isPrepaid = hasFood && ["confirmed", "checked_in", "checked_out"].includes(booking.state);
+            const isPrepaid = hasFood && booking.state === "checked_in";
             for (const item of booking.food_order_details) {
                 const pid = typeof item.product_id === "object" ? (item.product_id?.id || item.product_id[0]) : item.product_id;
                 const product = productModel?.get ? productModel.get(pid) : (productModel?.getAll?.()?.find(p => p.id === pid));
@@ -500,6 +562,8 @@ patch(PosStore.prototype, {
             });
             return null;
         }
+        // Wall times are this terminal's local time: tell the server its timezone.
+        vals = { ...vals, client_tz: luxon.DateTime.local().zoneName };
         try {
             const orm = this.data?.orm || this.env?.services?.orm;
             const res = orm
@@ -512,7 +576,7 @@ patch(PosStore.prototype, {
         } catch (error) {
             this.dialog.add(AlertDialog, {
                 title: _t("Booking Error"),
-                body: error?.message?.data?.message || error?.message || _t("Failed to create booking."),
+                body: error?.data?.message || error?.message?.data?.message || error?.message || _t("Failed to create booking."),
             });
             return null;
         }
@@ -526,6 +590,7 @@ patch(PosStore.prototype, {
             });
             return null;
         }
+        vals = { ...vals, client_tz: luxon.DateTime.local().zoneName };
         try {
             const orm = this.data?.orm || this.env?.services?.orm;
             const res = orm
@@ -538,7 +603,7 @@ patch(PosStore.prototype, {
         } catch (error) {
             this.dialog.add(AlertDialog, {
                 title: _t("Update Error"),
-                body: error?.message?.data?.message || error?.message || _t("Failed to update booking."),
+                body: error?.data?.message || error?.message?.data?.message || error?.message || _t("Failed to update booking."),
             });
             return null;
         }

@@ -1,0 +1,146 @@
+// = Themed app icon tile
+// ============================================================================
+// Gradient squircle + white glyph (or initials), with a glossy top sheen and
+// a hairline inner border. Colours come from --zi-from / --zi-to (JS map).
+// Literal colours: the tiles look the same in light and dark mode.
+.o_zxs_app_tile {
+    --zi-from: #818cf8;
+    --zi-to: #4f46e5;
+
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 1;
+    border-radius: 24% !important;
+    color: #fff;
+    background: linear-gradient(145deg, var(--zi-from) 0%, var(--zi-to) 100%);
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, .14),
+        inset 0 -6px 12px -6px rgba(0, 0, 0, .25);
+    isolation: isolate;
+
+    // Glossy sheen on the upper half
+    &::before {
+        content: "";
+        position: absolute;
+        inset: 0 0 45% 0;
+        z-index: -1;
+        background: linear-gradient(180deg, rgba(255, 255, 255, .28), rgba(255, 255, 255, 0));
+        pointer-events: none;
+    }
+
+    // Soft light spot top-left
+    &::after {
+        content: "";
+        position: absolute;
+        top: -30%;
+        left: -30%;
+        width: 90%;
+        height: 90%;
+        z-index: -1;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(255, 255, 255, .35), rgba(255, 255, 255, 0) 70%);
+        pointer-events: none;
+    }
+
+    .oi {
+        color: #fff !important;
+        line-height: 1;
+        filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .22));
+    }
+
+    .o_zxs_app_tile_text {
+        font-weight: 700;
+        letter-spacing: -.02em;
+        line-height: 1;
+        color: #fff;
+        text-shadow: 0 1px 1px rgba(0, 0, 0, .22);
+    }
+}
+
+// Outline variant: gradient ring, faint tint, coloured line glyph.
+// Uses the theme surface so it follows the light / dark bundle.
+$zxs-outline-dark: $o-webclient-color-scheme == dark;
+
+.o_zxs_app_tile.o_zxs_app_tile--outline {
+    --zi-ink: #{if($zxs-outline-dark, 'var(--zi-from)', 'var(--zi-to)')};
+
+    border: 2px solid transparent;
+    color: var(--zi-ink);
+    background:
+        linear-gradient(160deg, var(--zi-tint-2), var(--zi-tint)) padding-box,
+        linear-gradient($o-view-background-color, $o-view-background-color) padding-box,
+        linear-gradient(145deg, var(--zi-from), var(--zi-to)) border-box;
+    box-shadow: none;
+
+    &::before, &::after {
+        content: none;
+    }
+
+    .oi, .o_zxs_app_tile_text {
+        color: var(--zi-ink) !important;
+        filter: none;
+        text-shadow: none;
+    }
+}
+
+// Home menu tile sizing + hover shine
+.o_home_menu .o_app {
+    .o_zxs_app_tile {
+        .oi {
+            --oi-font-size: #{$o-home-menu-app-icon-size * .5};
+            font-size: $o-home-menu-app-icon-size * .5 !important;
+        }
+
+        .o_zxs_app_tile_text {
+            font-size: $o-home-menu-app-icon-size * .34;
+        }
+    }
+
+    .o_zxs_app_tile--outline.o_app_icon {
+        filter: drop-shadow(0 1px 1px rgba(15, 23, 42, .06)) drop-shadow(0 6px 10px rgba(15, 23, 42, .08));
+    }
+
+    &:hover .o_zxs_app_tile--outline, &.o_focused .o_zxs_app_tile--outline {
+        box-shadow: none;
+        background:
+            linear-gradient(160deg, var(--zi-tint-2), var(--zi-tint-2)) padding-box,
+            linear-gradient($o-view-background-color, $o-view-background-color) padding-box,
+            linear-gradient(145deg, var(--zi-from), var(--zi-to)) border-box;
+    }
+
+    &:hover .o_zxs_app_tile:not(.o_zxs_app_tile--outline), &.o_focused .o_zxs_app_tile:not(.o_zxs_app_tile--outline) {
+        box-shadow:
+            inset 0 0 0 1px rgba(255, 255, 255, .22),
+            inset 0 -6px 12px -6px rgba(0, 0, 0, .25);
+    }
+
+    @include media-breakpoint-down(md) {
+        .o_zxs_app_tile {
+            .oi {
+                --oi-font-size: #{$o-home-menu-app-icon-size-sm * .5};
+                font-size: $o-home-menu-app-icon-size-sm * .5 !important;
+            }
+
+            .o_zxs_app_tile_text {
+                font-size: $o-home-menu-app-icon-size-sm * .34;
+            }
+        }
+    }
+}
+
+// Navbar brand tile (size set in navbar.scss)
+.o_main_navbar .o_zxs_brand_tile {
+    .o_zxs_app_tile_text {
+        font-size: .8em;
+    }
+
+    // Outline on the dark shell bar: glassy fill, light ink.
+    &.o_zxs_app_tile--outline {
+        --zi-ink: var(--zi-from);
+        border-width: 1.5px;
+        background:
+            linear-gradient(rgba(255, 255, 255, .06), rgba(255, 255, 255, .06)) padding-box,
+            linear-gradient(145deg, var(--zi-from), var(--zi-to)) border-box;
+        box-shadow: none !important;
+    }
+}

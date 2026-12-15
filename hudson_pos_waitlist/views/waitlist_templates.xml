@@ -812,7 +812,7 @@
                 <p id="wl_msg_completed" class="wl-message" style="margin:18px 0 0;" t-att-hidden="None if status['completed'] else 'hidden'">
                     Your visit is complete. Thank you for dining with us! Scan the QR code again to join the waitlist for a new visit.
                 </p>
-                <p id="wl_msg_closed" class="wl-message" style="margin:18px 0 0;" t-att-hidden="None if state in ('cancelled', 'left', 'no_show') else 'hidden'">
+                <p id="wl_msg_closed" class="wl-message" style="margin:18px 0 0;" t-att-hidden="None if state in ('cancelled', 'no_show') else 'hidden'">
                     This waitlist entry is closed. Scan the QR code again if you'd like to rejoin.
                 </p>
                 <!-- A closed visit (Seated included) is never reused: rejoining is a new visit from
@@ -860,7 +860,7 @@
                     var url = $('wl_status_poll') ? $('wl_status_poll').dataset.url : null;
                     var card = $('wl_status_card');
                     var state = card.dataset.state;
-                    var CLOSED = {cancelled: 1, left: 1, no_show: 1};
+                    var CLOSED = {cancelled: 1, no_show: 1};
                     /* Same cadence as the KDS order-status screens. */
                     var POLL_MS = 3000, IDLE_MS = 15000, TIMEOUT_MS = 8000;
                     var timer = null, inflight = false;
@@ -953,7 +953,7 @@
                         }
                         flash('🔔 Your table is ready!');
                     }
-                    /* Every other status change (Left, Cancelled, No Show, back to Waiting...). */
+                    /* Every other status change (Cancelled, No Show, back to Waiting...). */
                     function alertStatus(label) {
                         if (alertsOn) {
                             vibrate([300, 150, 300]);
@@ -1001,7 +1001,7 @@
                         $('wl_live_text').textContent = ok ? 'Live updates' : 'Reconnecting…';
                     }
                     /* Only a waiting guest is tracked. As soon as the server reports the visit closed
-                       (Seated is the end of the journey, or Cancelled / Left / No Show) the page shows
+                       (Seated is the end of the journey, or Cancelled / No Show) the page shows
                        that final state and stops for good: the server answers 410 from then on. */
                     var gone = !url;
                     function endTracking() {

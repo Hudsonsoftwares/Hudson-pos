@@ -267,3 +267,125 @@ class TestWaitlistSplitSeating(TestFrontendCommon):
         best = self._data(anywhere)['splits'][0]
         self.assertEqual((len(best['table_ids']), best['guests'], best['floor_names']), (2, [3, 3], ['Main Floor']))
         self.assertTrue(set(best['table_numbers']) <= {2, 4, 5})
+
+    # ------------------------------------------------------------------
+    # Spare seat of a combined (merged) seating
+    # ------------------------------------------------------------------
+    def test_spare_seat_of_combined_tables_is_offered(self):
+        """7 guests (willing to share) at tables 4 + 5 combined (8 seats, merged under 4):
+        the 8th seat stays available to the next guests willing to share, while held and once
+        the party's order is open, and seating there keeps the merge."""
+        self._draft_order(self.tables[2], guests=4)
+        self._draft_order(self.tables[1], guests=4)
+        self._draft_order(self.tables[3], guests=4)
+        seven = self._guest('9560000071', 7)
+        res = self.Entry.with_user(self.pos_user).pos_seat_guest(
+            self.pos_config.id, seven.id, 'waiting', [self.tables[4].id, self.tables[5].id])
+        self.assertTrue(res['ok'], res['message'])
+        self.assertEqual(self.tables[5].parent_id, self.tables[4])
+
+        def check(entry):
+            # Each merged table on its own: 4 full, 5 has the spare seat (7 = 4 + 3).
+            rows = self._rows(entry)
+            got = {n: (rows[n]['seats'], rows[n]['occupied'], rows[n]['free_seats'],
+                       rows[n]['split_seats'], rows[n]['merged_with']) for n in (4, 5)}
+            self.assertEqual(got, {4: (4, 4, 0, 0, False), 5: (4, 3, 1, 1, 4)})
+            return rows
+
+        # Held (no order yet): a party of 6 sees table 5's free seat for a split.
+        six = self._guest('9560000072', 6)
+        check(six)
+        # The party's order is open now (7 guests on table 4).
+        self._draft_order(self.tables[4], guests=7, uuid=seven.pos_order_uuid)
+        check(six)
+        # One guest takes that seat at table 5: a shared seating, tables 4 + 5 stay merged.
+        one = self._guest('9560000073', 1)
+        rows = check(one)
+        self.assertEqual((rows[4]['status'], rows[5]['status']), ('busy', 'shared'))
+        res = self.Entry.with_user(self.pos_user).pos_seat_guest(
+            self.pos_config.id, one.id, 'waiting', self.tables[5].id)
+        self.assertTrue(res['ok'], res['message'])
+        self.assertTrue(res['shared'])
+        self.assertFalse(res['unmerged_tables'])
+        self.assertEqual(self.tables[5].parent_id, self.tables[4])
+        self.assertEqual(one._table_seats(), 4)
+        # Both tables full now, the guest counted at table 5.
+        rows = self._rows(self._guest('9560000074', 1))
+        self.assertEqual({n: rows[n]['occupied'] for n in (4, 5)}, {4: 4, 5: 4})
+
+    def test_split_part_at_merged_table(self):
+        """A split group may take the spare seat of a merged table (7 at 4 + 5 merged: 1 free
+        at table 5); a full merged table is refused as a part."""
+        self._draft_order(self.tables[1], guests=4)
+        self._draft_order(self.tables[3], guests=4)
+        seven = self._guest('9560000081', 7)
+        self.assertTrue(self.Entry.with_user(self.pos_user).pos_seat_guest(
+            self.pos_config.id, seven.id, 'waiting', [self.tables[4].id, self.tables[5].id])['ok'])
+        three = self._guest('9560000082', 3)
+        # Too many guests for table 5's single free seat.
+        res = self._split(three, [(5, 2), (2, 1)])
+        self.assertFalse(res['ok'])
+        res = self._split(three, [(5, 1), (2, 2)])
+        self.assertTrue(res['ok'], res['message'])
+        self.assertEqual(self.tables[5].parent_id, self.tables[4])
+        rows = self._rows(self._guest('9560000083', 1))
+        self.assertEqual({n: rows[n]['occupied'] for n in (2, 4, 5)}, {2: 2, 4: 4, 5: 4})
+        # Table 5 is full now: refused as a part.
+        res = self._split(self._guest('9560000084', 2), [(5, 1), (2, 1)])
+        self.assertFalse(res['ok'])
+        # Automatic QR party limit: table 5's seats still count while merged under table 4.
+        self.pos_config.waitlist_max_party_size = 0
+        main_floor = sum(self.tables[n].seats for n in (2, 4, 5))
+        self.assertEqual(self.pos_config._waitlist_party_size_limit(), max(main_floor, 8))
+
+    def test_merged_tables_released_when_order_cancelled(self):
+        """Combined tables 4 + 5: once the party's order is cancelled (the POS only unmerges
+        after a payment on its own screen) both tables are free and separate again."""
+        seven = self._guest('9560000091', 7)
+        self.assertTrue(self.Entry.with_user(self.pos_user).pos_seat_guest(
+            self.pos_config.id, seven.id, 'waiting', [self.tables[4].id, self.tables[5].id])['ok'])
+        order = self._draft_order(self.tables[4], guests=7, uuid=seven.pos_order_uuid)
+        self.assertEqual(self.tables[5].parent_id, self.tables[4])
+        order.write({'state': 'cancel'})
+        self.assertFalse(self.tables[5].parent_id)
+        rows = self._rows(self._guest('9560000092', 2))
+        self.assertEqual({n: (rows[n]['seats'], rows[n]['occupied'], rows[n]['merged_numbers'])
+                          for n in (4, 5)}, {4: (4, 0, []), 5: (4, 0, [])})
+
+    def test_split_part_paid_alone_frees_its_table(self):
+        """2 at table 2 + 2 at table 4: the part at table 2 pays its own bill and leaves, its
+        seats are free while the other part is still eating; the group's last order closed
+        frees table 4 too."""
+        self._occupy_case_b()
+        group = self._guest('9560000101', 4)
+        res = self._split(group, [(2, 2), (4, 2)])
+        self.assertTrue(res['ok'], res['message'])
+        orders = {p['table_number']: self._draft_order(self.tables[p['table_number']], guests=p['guests'],
+                                                       uuid=p['order_uuid']) for p in res['split_parts']}
+        free = lambda: {n: r['free_seats'] for n, r in self._rows(self._guest('9560000102', 1)).items() if n in (2, 4)}  # noqa: E731
+        self.assertEqual(free(), {2: 1, 4: 1})
+        self._pay(orders[2])
+        self.assertEqual(free(), {2: 3, 4: 1})  # only the other guest (1) is left at table 2
+        orders[4].write({'state': 'cancel'})  # group finished: nothing left at table 4
+        self.assertEqual(free(), {2: 3, 4: 3})
+
+    def test_split_part_at_merged_table_releases_the_merge(self):
+        """A split part took the spare seat of tables 4 + 5 (merged for a party of 7): once
+        everyone paid, table 5 is unmerged again, also when the last bill is at another table."""
+        self._draft_order(self.tables[1], guests=4)
+        self._draft_order(self.tables[3], guests=4)
+        seven = self._guest('9560000111', 7)
+        self.assertTrue(self.Entry.with_user(self.pos_user).pos_seat_guest(
+            self.pos_config.id, seven.id, 'waiting', [self.tables[4].id, self.tables[5].id])['ok'])
+        big = self._draft_order(self.tables[4], guests=7, uuid=seven.pos_order_uuid)
+        two = self._guest('9560000112', 2)
+        res = self._split(two, [(5, 1), (2, 1)])
+        self.assertTrue(res['ok'], res['message'])
+        parts = {p['table_number']: p for p in res['split_parts']}
+        at5 = self._draft_order(self.tables[4], guests=1, uuid=parts[5]['order_uuid'])  # POS: on the main table
+        at2 = self._draft_order(self.tables[2], guests=1, uuid=parts[2]['order_uuid'])
+        big.write({'state': 'cancel'})
+        self.assertEqual(self.tables[5].parent_id, self.tables[4])  # the split part still sits at 5
+        at5.write({'state': 'cancel'})
+        at2.write({'state': 'cancel'})  # last bill of the group, at table 2
+        self.assertFalse(self.tables[5].parent_id)

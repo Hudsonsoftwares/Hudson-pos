@@ -191,7 +191,7 @@ class TestWaitlistEndToEnd(TestFrontendCommon):
         self.tables[4].seats = 50
         self.assertEqual(len(big.tag_ids), 6)
         others = {}
-        for i, name in enumerate(('Grace Hopper', 'Cancel Me', 'Leave Me', 'No Show Me'), start=2):
+        for i, name in enumerate(('Grace Hopper', 'Cancel Me', 'Cancel Me Too', 'No Show Me'), start=2):
             others[f'W-{i:03d}'], _t = self.phone_join(guest_name=name, phone=f'+91 95503 000{i:02d}',
                                                        party_size='2')
         self.pos_config.with_user(self.pos_user).open_ui()
@@ -209,7 +209,7 @@ class TestWaitlistEndToEnd(TestFrontendCommon):
         self.assertEqual((big.state, big.table_id.table_number), ('seated', 2))
         self.assertEqual((phone.state, phone.table_id.table_number), ('seated', 4))
         self.assertEqual([others[t].state for t in ('W-002', 'W-003', 'W-004', 'W-005')],
-                         ['cancelled', 'cancelled', 'left', 'no_show'])
+                         ['cancelled', 'cancelled', 'cancelled', 'no_show'])
         self.assertEqual(self.Entry.search_count([('table_id', '=', self.tables[2].id)]), 1,
                          "double click seated the guest once")
         self.assertEqual(self.Entry.search_count([('table_id', '=', self.tables[5].id)]), 0,
@@ -222,8 +222,7 @@ class TestWaitlistEndToEnd(TestFrontendCommon):
     # 3. Other edge cases on the guest side
     # ------------------------------------------------------------------
     def test_e2e_closed_states_on_status_page(self):
-        cases = [('cancelled', 'waiting', 'Cancelled'), ('left', 'waiting', 'Left'),
-                 ('no_show', 'waiting', 'No Show')]
+        cases = [('cancelled', 'waiting', 'Cancelled'), ('no_show', 'waiting', 'No Show')]
         for i, (target, start, label) in enumerate(cases):
             entry, access_token = self.phone_join(phone=f'+91 95502 000{i:02d}')
             result = self.Entry.with_user(self.pos_user).pos_change_state(

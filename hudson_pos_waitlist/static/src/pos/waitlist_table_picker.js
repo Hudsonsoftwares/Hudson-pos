@@ -173,9 +173,18 @@ export class WaitlistTablePicker extends Component {
         return COMBINABLE.includes(this.status(row)) && Boolean(row.seats);
     }
 
-    /** May be tapped: alone, or as part of a combination. */
+    /**
+     * Another party's table with seats still free, too few for this whole party: a party
+     * willing to share can still take those seats (the group is split, see startSplitWith).
+     * A private party's table, a full table and a table with an unsynced order here are not.
+     */
+    isPartlyFree(row) {
+        return this.state.canSplit && this.status(row) === "busy" && this.isSplittable(row);
+    }
+
+    /** May be tapped: alone, as part of a combination, or (sharing party) as part of a split. */
     isPickable(row) {
-        return this.isSelectable(row) || this.isCombinable(row);
+        return this.isSelectable(row) || this.isCombinable(row) || this.isPartlyFree(row);
     }
 
     /** Seats a guest takes at this table now (free seats of a shared table). */
@@ -195,6 +204,26 @@ export class WaitlistTablePicker extends Component {
         return Object.values(this.state.matches)
             .filter((row) => row.floor_id === floor.id)
             .sort((a, b) => this.isSelectable(b) - this.isSelectable(a) || a.rank - b.rank);
+    }
+
+    /**
+     * Tables drawn in the grid: free tables, and (guest willing to share) tables other guests
+     * use that still have seats for this party. Fully occupied tables are left out to keep
+     * the picker short; a table is back here as soon as its order is paid (server refresh).
+     */
+    visibleTables(floor) {
+        return this.tablesOf(floor).filter(
+            (row) =>
+                this.isTableActive(row) ||
+                (this.state.splitMode ? this.isSplittable(row) : this.isPickable(row)) ||
+                (row.status === "other_floor" && !row.occupied)
+        );
+    }
+
+    /** "1 seat available" / "3 seats available" at a table other guests already use. */
+    seatsAvailableLabel(row) {
+        const free = this.state.splitMode ? this.splitSeats(row) : row.free_seats;
+        return free === 1 ? _t("1 seat available") : _t("%s seats available", free);
     }
 
     availableTables(floor) {
@@ -335,12 +364,57 @@ export class WaitlistTablePicker extends Component {
         this.state.message = "";
     }
 
+    /**
+     * Switch tab. The tables already picked follow the host: one table that seats the whole
+     * party becomes the "Seat together" choice, the picked tables become the split.
+     */
     setSplitMode(on) {
+        if (on && !this.state.splitMode) {
+            const rows = this.selectedRows.filter((r) => this.isSplittable(r));
+            if (rows.length && !this.state.split.length) {
+                this.state.split = this._splitFor(rows);
+            }
+        } else if (!on && this.state.splitMode) {
+            this._syncTogetherFromSplit();
+        }
         this.state.splitMode = on;
         this.state.splitTouched = true;
         this.state.message = "";
-        if (on && !this.state.split.length && this.state.splits.length) {
-            this.selectSplit(this.state.splits[0]);
+    }
+
+    /** Guests per table for these tables: everyone placed, at least one guest per table. */
+    _splitFor(rows) {
+        let remaining = this.partySize;
+        const parts = [];
+        rows.forEach((r, index) => {
+            const left = rows.length - index - 1; // tables after this one keep 1 guest each
+            const guests = Math.max(1, Math.min(this.splitSeats(r), remaining - left));
+            parts.push({ table_id: r.id, guests });
+            remaining -= guests;
+        });
+        return parts;
+    }
+
+    /** One table left in the split that seats the whole party: it is the "together" choice. */
+    _syncTogetherFromSplit() {
+        const rows = this.splitRows.map(({ row }) => row);
+        if (rows.length === 1 && this.isSelectable(rows[0])) {
+            this.state.selected = [rows[0].id];
+        }
+    }
+
+    /** Back to a single table that seats the whole party: switch to "Seat together". */
+    _autoTogether() {
+        if (this.state.split.length !== 1) {
+            return;
+        }
+        const row = this.state.matches[this.state.split[0].table_id];
+        if (row && this.isSelectable(row)) {
+            this.state.selected = [row.id];
+            this.state.split = [];
+            this.state.splitMode = false;
+            this.state.splitTouched = true;
+            this.state.message = "";
         }
     }
 
@@ -348,6 +422,15 @@ export class WaitlistTablePicker extends Component {
     toggleSplitTable(row) {
         if (this.splitPart(row)) {
             this.state.split = this.state.split.filter((p) => p.table_id !== row.id);
+            this._autoTogether();
+            return;
+        }
+        if (!this.state.split.length && this.isSelectable(row)) {
+            // A single table that seats the whole party: that is seating together.
+            this.state.selected = [row.id];
+            this.state.splitMode = false;
+            this.state.splitTouched = true;
+            this.state.message = "";
             return;
         }
         if (!this.isSplittable(row)) {
@@ -370,6 +453,7 @@ export class WaitlistTablePicker extends Component {
 
     removeSplitPart(tableId) {
         this.state.split = this.state.split.filter((p) => p.table_id !== tableId);
+        this._autoTogether();
     }
 
     onTableClick(row) {
@@ -438,13 +522,7 @@ export class WaitlistTablePicker extends Component {
         if (!arrangement.capacity[0]) {
             return _t("Seats not set");
         }
-        if (arrangement.shared) {
-            return _t("%(occupied)s / %(seats)s occupied · %(free)s seats available", {
-                occupied: arrangement.occupied[0],
-                seats: arrangement.capacity[0],
-                free: arrangement.available[0],
-            });
-        }
+        // A shared table too: only the seats available, no occupancy details.
         return _t("%s seats available", arrangement.available[0]);
     }
 
@@ -487,12 +565,10 @@ export class WaitlistTablePicker extends Component {
             this.state.splitMode = false;
             this.state.split = [];
         } else if (!this.state.splitTouched) {
-            // Nothing seats the whole party together but a split does: start with it.
+            // Nothing seats the whole party together but a split does: start in split mode
+            // without auto-selecting extra tables so the host picks only what they want.
             const splitOnly = !this.arrangements.length && this.state.splits.length > 0;
             this.state.splitMode = splitOnly;
-            if (splitOnly && !this.state.split.length) {
-                this.selectSplit(this.state.splits[0]);
-            }
         }
     }
 
@@ -510,7 +586,8 @@ export class WaitlistTablePicker extends Component {
 
     _pickDefaultFloor() {
         if (this.state.splitMode) {
-            const first = this.state.matches[this.state.split[0]?.table_id];
+            const firstId = this.state.split[0]?.table_id || this.state.splits[0]?.table_ids?.[0];
+            const first = this.state.matches[firstId];
             if (first) {
                 this.state.floorId = first.floor_id;
                 return;
@@ -545,6 +622,10 @@ export class WaitlistTablePicker extends Component {
      * starts a combination: Seat stays disabled until the selection holds the whole party.
      */
     selectTable(row) {
+        if (this.isPartlyFree(row)) {
+            this.startSplitWith(row);
+            return;
+        }
         if (!this.isPickable(row)) {
             this.state.message = this.reason(row);
             return;
@@ -555,12 +636,52 @@ export class WaitlistTablePicker extends Component {
             return;
         }
         const current = this.selectedRows;
+        // Party willing to share, a table already picked, another table tapped: the host is
+        // seating the group across different tables, so switch to "Split across tables".
+        if (
+            this.state.canSplit &&
+            current.length &&
+            this.isSplittable(row) &&
+            current.every((r) => this.isSplittable(r)) &&
+            current.length + 1 <= this.partySize
+        ) {
+            this.state.split = this._splitFor([...current, row]);
+            this.state.selected = [];
+            this.state.splitMode = true;
+            this.state.splitTouched = true;
+            return;
+        }
         const canAdd =
             current.length &&
             !this.selectionFits &&
             this.isCombinable(row) &&
             current.every((r) => this.isCombinable(r) && r.floor_id === row.floor_id);
         this.state.selected = canAdd ? [...this.state.selected, row.id] : [row.id];
+    }
+
+    /**
+     * A sharing party tapped a partly occupied table it does not fit at alone: switch to a
+     * split that uses its free seats. Free tables already picked (still short of the party)
+     * stay in the split first, so the main table remains the party's own; the host then adds
+     * tables or adjusts the counts for the guests still to place.
+     */
+    startSplitWith(row) {
+        const rows = this.selectionFits ? [row] : [...this.selectedRows, row];
+        let remaining = this.partySize;
+        const split = [];
+        for (const r of rows) {
+            const seats = this.splitSeats(r);
+            if (seats && remaining > 0) {
+                const guests = Math.min(seats, remaining);
+                split.push({ table_id: r.id, guests });
+                remaining -= guests;
+            }
+        }
+        this.state.split = split;
+        this.state.selected = [];
+        this.state.splitMode = true;
+        this.state.splitTouched = true;
+        this.state.message = "";
     }
 
     selectArrangement(arrangement) {
@@ -640,20 +761,18 @@ export class WaitlistTablePicker extends Component {
             this.state.saving = false;
         }
         if (result.ok) {
-            // A guest at a shared table always gets their own order now: opening the table
-            // later from the floor plan would show the other party's order.
-            const open = openOrder || result.shared;
+            // Always create & sync the order (so it appears in the Orders tab with the
+            // customer and guest count); only navigate to it when "Seat & Open Table" was chosen.
             this.props.close();
-            this.props.onSeated({ openOrder: open, tableId: result.table_id, tableIds: result.table_ids });
-            if (open) {
-                await this.pos.openWaitlistTable(
-                    result.table_id,
-                    this.props.entry.party_size,
-                    result.shared,
-                    this.props.entry.partner_id,
-                    result.order_uuid
-                );
-            }
+            this.props.onSeated({ openOrder, tableId: result.table_id, tableIds: result.table_ids });
+            await this.pos.openWaitlistTable(
+                result.table_id,
+                this.props.entry.party_size,
+                result.shared,
+                this.props.entry.partner_id,
+                result.order_uuid,
+                openOrder
+            );
             return;
         }
         if (result.state !== "waiting") {

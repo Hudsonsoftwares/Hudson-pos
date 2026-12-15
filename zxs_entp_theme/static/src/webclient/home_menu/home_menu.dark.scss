@@ -1,0 +1,49 @@
+// = Home Menu (dark)
+// ============================================================================
+// Variable overrides only
+
+.o_home_menu {
+    --hm-text: #f1f3f9;
+    --hm-muted: #a3abbf;
+    --hm-accent: #{lighten($o-enterprise-action-color, 8%)};
+    --hm-accent-2: #2dd4bf;
+    --hm-accent-border: rgba(165, 180, 252, .5);
+    --hm-card-bg: rgba(23, 27, 41, .72);
+    --hm-card-border: rgba(255, 255, 255, .08);
+    --hm-card-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+    --hm-card-shadow-hover: 0 18px 36px -16px rgba($o-enterprise-action-color, .45), 0 2px 6px rgba(0, 0, 0, .4);
+    --hm-icon-ring: rgba($o-enterprise-action-color, .28);
+    --hm-search-bg: rgba(23, 27, 41, .8);
+    --hm-kbd-bg: #232a3d;
+    --hm-count-bg: rgba($o-enterprise-action-color, .18);
+    --hm-caption-halo: 0 1px 3px rgba(0, 0, 0, .85);
+    --hm-icon-shadow-1: rgba(0, 0, 0, .55);
+    --hm-icon-shadow-2: rgba(0, 0, 0, .45);
+    --hm-icon-shadow-hover: rgba($o-enterprise-action-color, .45);
+    --hm-plate-bg: linear-gradient(165deg, rgba(42, 49, 77, .72), rgba(27, 32, 52, .6));
+    --hm-plate-border: rgba(165, 180, 252, .22);
+    --hm-plate-shadow: 0 1px 0 rgba(255, 255, 255, .06) inset, 0 16px 32px -18px rgba(0, 0, 0, .8);
+    --hm-spot: rgba($o-enterprise-action-color, .3);
+    --hm-sparkle-core: #ffffff;
+    --hm-sparkle-1: #fcd34d;
+    --hm-sparkle-2: #c4b5fd;
+    --hm-sparkle-3: #fde68a;
+    --hm-sparkle-glow: rgba(252, 211, 77, .85);
+}
+
+.o_web_client.o_home_menu_background:not(.o_home_menu_background_custom) {
+    --hm-wallpaper-scrim: rgba(9, 11, 19, .45);
+    --AppSwitcherDefaultBackground-backgroundImage:
+        linear-gradient(var(--hm-wallpaper-scrim), var(--hm-wallpaper-scrim)),
+        url("/zxs_entp_theme/static/src/img/home_menu_bg_dark.jpg");
+    background-color: #0d101a;
+}
+
+// Custom wallpaper in dark mode: frosted panels must be dark too,
+// otherwise the light text sits on near-white glass.
+.o_home_menu_background_custom .o_home_menu {
+    --hm-card-bg: rgba(17, 21, 34, .82);
+    --hm-search-bg: rgba(17, 21, 34, .85);
+    --hm-card-border: rgba(255, 255, 255, .08);
+    --hm-wallpaper-scrim: rgba(0, 0, 0, .35);
+}

@@ -30,17 +30,36 @@
 
                     <div class="o_hw_guest flex-grow-1 min-w-0">
                         <div class="fw-bold fs-5 text-truncate" t-att-title="entry.guest_name" t-out="entry.guest_name"/>
-                        <div class="d-flex flex-wrap gap-1 mt-1 small">
-                            <span class="badge text-bg-light border">
+                        <!-- Key facts the host seats by: boxed so they stand out. -->
+                        <div class="o_hw_facts d-flex flex-wrap align-items-stretch gap-2 mt-2">
+                            <div class="o_hw_fact o_hw_fact_party o_hw_party_size" title="Party size">
                                 <i class="oi oi-fw" data-icon="group" aria-hidden="true"/>
-                                <t t-out="entry.party_size"/>
-                            </span>
-                            <span class="badge text-bg-light border o_hw_floor_pref" title="Preferred floor / area">
+                                <span class="o_hw_fact_value" t-out="entry.party_size"/>
+                                <span class="o_hw_fact_label"><t t-if="entry.party_size == 1">Guest</t><t t-else="">Guests</t></span>
+                            </div>
+                            <!-- Managers tap it to switch Private <-> Shared while the guest waits. -->
+                            <button t-if="this.canChangeShare(entry)" type="button"
+                                    class="o_hw_fact o_hw_share_pref o_hw_share_toggle"
+                                    t-att-class="entry.share_table === 'share' ? 'o_hw_fact_shared' : 'o_hw_fact_private'"
+                                    t-att-title="this.shareToggleTitle(entry)"
+                                    t-att-disabled="this.isBusy(entry)"
+                                    t-on-click="() => this.toggleShare(entry)">
+                                <i class="oi oi-fw" t-att-data-icon="entry.share_table === 'share' ? 'group' : 'lock'" aria-hidden="true"/>
+                                <span class="o_hw_fact_label" t-out="entry.share_table_short or entry.share_table_label"/>
+                                <i class="oi oi-fw o_hw_share_swap" data-icon="swap_vert" aria-hidden="true"/>
+                            </button>
+                            <div t-else="" class="o_hw_fact o_hw_share_pref"
+                                 t-att-class="entry.share_table === 'share' ? 'o_hw_fact_shared' : 'o_hw_fact_private'"
+                                 t-att-title="entry.share_table_label">
+                                <i class="oi oi-fw" t-att-data-icon="entry.share_table === 'share' ? 'group' : 'lock'" aria-hidden="true"/>
+                                <span class="o_hw_fact_label" t-out="entry.share_table_short or entry.share_table_label"/>
+                            </div>
+                            <div class="o_hw_fact o_hw_fact_floor o_hw_floor_pref" title="Preferred floor / area">
                                 <i class="oi oi-fw" data-icon="restaurant" aria-hidden="true"/>
-                                <t t-out="entry.floor_pref_label"/>
-                            </span>
-                            <span class="badge text-bg-light border o_hw_share_pref" t-att-title="entry.share_table_label"
-                                  t-out="entry.share_table_short or entry.share_table_label"/>
+                                <span class="o_hw_fact_label" t-out="entry.floor_pref_label"/>
+                            </div>
+                        </div>
+                        <div t-if="entry.tags and entry.tags.length" class="d-flex flex-wrap gap-1 mt-1 small">
                             <span t-foreach="entry.tags" t-as="tag" t-key="tag_index"
                                   class="badge text-bg-secondary" t-out="tag"/>
                         </div>
@@ -87,16 +106,21 @@
     <t t-name="hudson_pos_waitlist.WaitlistTablePicker">
         <Dialog size="'lg'" title="this.title" bodyClass="'o_hudson_waitlist_tables p-0'">
 
-            <div class="d-flex flex-wrap align-items-center gap-2 px-3 py-2 border-bottom small">
-                <span class="badge text-bg-light border">
+            <div class="o_hw_facts d-flex flex-wrap align-items-center gap-2 px-3 py-2 border-bottom">
+                <div class="o_hw_fact o_hw_fact_party o_hw_party_size" title="Party size">
                     <i class="oi oi-fw" data-icon="group" aria-hidden="true"/>
-                    Party of <t t-out="this.props.entry.party_size"/>
-                </span>
-                <span class="badge text-bg-light border o_hw_floor_pref">
+                    <span class="o_hw_fact_label">Party of</span>
+                    <span class="o_hw_fact_value" t-out="this.props.entry.party_size"/>
+                </div>
+                <div class="o_hw_fact o_hw_share_pref"
+                     t-att-class="this.props.entry.share_table === 'share' ? 'o_hw_fact_shared' : 'o_hw_fact_private'">
+                    <i class="oi oi-fw" t-att-data-icon="this.props.entry.share_table === 'share' ? 'group' : 'lock'" aria-hidden="true"/>
+                    <span class="o_hw_fact_label" t-out="this.props.entry.share_table_label"/>
+                </div>
+                <div class="o_hw_fact o_hw_fact_floor o_hw_floor_pref">
                     <i class="oi oi-fw" data-icon="restaurant" aria-hidden="true"/>
-                    <t t-out="this.props.entry.floor_pref_label"/>
-                </span>
-                <span class="badge text-bg-light border" t-out="this.props.entry.share_table_label"/>
+                    <span class="o_hw_fact_label" t-out="this.props.entry.floor_pref_label"/>
+                </div>
                 <span t-foreach="this.guestTags" t-as="tag" t-key="tag_index"
                       class="badge text-bg-secondary" t-out="tag"/>
                 <button class="btn btn-light btn-sm ms-auto" t-on-click="() => this.refresh()" title="Refresh">
@@ -120,18 +144,38 @@
             </div>
 
             <!-- Party willing to share: seat it together, or split it across several tables. -->
-            <div t-if="!this.state.loading and this.state.canSplit" class="o_hw_split_toggle d-flex flex-wrap align-items-center gap-2 px-3 py-2 border-bottom small">
-                <div class="btn-group" role="group">
-                    <button class="btn btn-sm o_hw_mode_together"
-                            t-att-class="this.state.splitMode ? 'btn-outline-secondary' : 'btn-secondary'"
-                            t-on-click="() => this.setSplitMode(false)">Seat together</button>
-                    <button class="btn btn-sm o_hw_mode_split"
-                            t-att-class="this.state.splitMode ? 'btn-secondary' : 'btn-outline-secondary'"
-                            t-on-click="() => this.setSplitMode(true)">Split across tables</button>
+            <!-- Tapping a second table switches to Split; back to one table that fits switches to Together. -->
+            <div t-if="!this.state.loading and this.state.canSplit" class="o_hw_split_toggle px-3 pt-3 pb-2 border-bottom">
+                <div class="o_hw_mode_tabs" role="tablist">
+                    <button class="o_hw_mode_tab o_hw_mode_together" role="tab"
+                            t-att-class="{'active': !this.state.splitMode}"
+                            t-att-aria-selected="!this.state.splitMode ? 'true' : 'false'"
+                            t-on-click="() => this.setSplitMode(false)">
+                        <i class="oi oi-fw" data-icon="restaurant" aria-hidden="true"/>
+                        <span class="o_hw_mode_text">
+                            <span class="o_hw_mode_title">Seat together</span>
+                            <span class="o_hw_mode_hint">Whole party at one table</span>
+                        </span>
+                    </button>
+                    <button class="o_hw_mode_tab o_hw_mode_split" role="tab"
+                            t-att-class="{'active': this.state.splitMode}"
+                            t-att-aria-selected="this.state.splitMode ? 'true' : 'false'"
+                            t-on-click="() => this.setSplitMode(true)">
+                        <i class="oi oi-fw" data-icon="group" aria-hidden="true"/>
+                        <span class="o_hw_mode_text">
+                            <span class="o_hw_mode_title">Split across tables</span>
+                            <span class="o_hw_mode_hint">Party spread over 2+ tables</span>
+                        </span>
+                    </button>
                 </div>
-                <span t-if="!this.arrangements.length and this.state.splits.length" class="text-muted">
-                    No table seats the whole group together: a split is suggested.
-                </span>
+                <div class="small text-muted mt-2">
+                    <t t-if="!this.arrangements.length and this.state.splits.length">
+                        No table seats the whole group together: a split is suggested.
+                    </t>
+                    <t t-else="">
+                        Tap a second table to split the party; go back to one table to seat them together.
+                    </t>
+                </div>
             </div>
 
             <!-- Split group: server suggestions + the host's split (guests per table). -->
@@ -245,8 +289,8 @@
                     <div t-elif="!this.availableTables(this.currentFloor).length" class="o_hw_no_tables text-center text-muted pb-3">
                         No free tables on this floor right now.
                     </div>
-                    <div t-if="this.tablesOf(this.currentFloor).length" class="o_hw_table_grid">
-                        <button t-foreach="this.tablesOf(this.currentFloor)" t-as="table" t-key="table.id"
+                    <div t-if="this.visibleTables(this.currentFloor).length" class="o_hw_table_grid">
+                        <button t-foreach="this.visibleTables(this.currentFloor)" t-as="table" t-key="table.id"
                                 class="o_hw_table btn btn-outline-secondary d-flex flex-column align-items-center justify-content-center"
                                 t-att-class="{
                                     'active btn-primary text-white': this.isTableActive(table),
@@ -254,7 +298,8 @@
                                     'o_hw_table_match': this.status(table) === 'match',
                                     'o_hw_table_shared': this.status(table) === 'shared',
                                     'o_hw_table_small': this.status(table) === 'too_small',
-                                    'o_hw_table_busy': this.status(table) === 'busy',
+                                    'o_hw_table_busy': this.status(table) === 'busy' and !this.isPartlyFree(table),
+                                    'o_hw_table_partial': this.isPartlyFree(table),
                                     'o_hw_table_other': this.status(table) === 'other_floor',
                                     'o_hw_table_hint': table.hint and this.isPickable(table),
                                 }"
@@ -264,23 +309,39 @@
                                 t-att-disabled="!this.isTableEnabled(table)"
                                 t-on-click="() => this.onTableClick(table)">
                             <span class="fs-3 fw-bold lh-1" t-out="table.table_number"/>
+                            <span t-if="table.merged_numbers?.length" class="small text-muted o_hw_table_merged"
+                                  title="Tables merged with this one: their seats count here">
+                                + <t t-out="table.merged_numbers.join(' + ')"/>
+                            </span>
+                            <span t-elif="table.merged_with" class="small text-muted o_hw_table_merged_with"
+                                  title="Merged with another table for a party seated there">
+                                with <t t-out="table.merged_with"/>
+                            </span>
                             <span t-if="this.state.splitMode and this.splitPart(table)" class="badge text-bg-light mt-1 o_hw_table_split_guests">
                                 <t t-out="this.splitPart(table).guests"/> of the group
                             </span>
-                            <span t-elif="this.state.splitMode and this.isSplittable(table)" class="small o_hw_table_split_free">
-                                <t t-out="this.splitSeats(table)"/> free for the group
-                            </span>
-                            <span class="small o_hw_table_seats">
-                                <i class="oi oi-fw" data-icon="group" aria-hidden="true"/>
-                                <t t-out="this.tableSeatsLabel(table) or table.seats"/>
-                            </span>
-                            <span t-if="table.seats and (table.occupied or this.status(table) === 'shared')" class="small o_hw_table_available">
-                                <t t-out="table.free_seats"/> seats available
-                            </span>
-                            <span t-if="this.status(table) === 'match'" class="small fw-bold">Suitable</span>
-                            <span t-elif="this.status(table) === 'shared'" class="small fw-bold">Shared</span>
+                            <!-- Table other guests already use (guest willing to share): occupied
+                                 seats, then the seats still available in green. -->
+                            <t t-if="table.occupied">
+                                <span class="small o_hw_table_seats">
+                                    <i class="oi oi-fw" data-icon="group" aria-hidden="true"/>
+                                    <t t-out="table.occupied"/> / <t t-out="table.seats"/> occupied
+                                </span>
+                                <span class="small fw-bold text-success o_hw_table_available">
+                                    <t t-out="this.seatsAvailableLabel(table)"/>
+                                </span>
+                            </t>
+                            <t t-else="">
+                                <span t-if="this.state.splitMode and this.isSplittable(table) and !this.splitPart(table)" class="small o_hw_table_split_free">
+                                    <t t-out="this.splitSeats(table)"/> free for the group
+                                </span>
+                                <span class="small o_hw_table_seats">
+                                    <i class="oi oi-fw" data-icon="group" aria-hidden="true"/>
+                                    <t t-out="this.tableSeatsLabel(table) or table.seats"/>
+                                </span>
+                            </t>
+                            <span t-if="!table.occupied and this.status(table) === 'match'" class="small fw-bold">Suitable</span>
                             <span t-elif="this.status(table) === 'too_small'" class="small fw-bold" title="Only usable combined with another free table">Too small</span>
-                            <span t-elif="this.status(table) === 'busy'" class="small fw-bold">Occupied</span>
                             <span t-elif="this.status(table) === 'other_floor'" class="small">Other floor</span>
                             <span t-if="table.hint and this.isPickable(table)" class="badge text-bg-info mt-1" title="Matches the guest's notes / tags">Suggested</span>
                         </button>
@@ -288,7 +349,7 @@
                     <div t-if="!this.state.splitMode and this.selectedRows.length" class="o_hw_selection small mt-3 d-flex flex-wrap align-items-center gap-2">
                         <span class="fw-bold" t-out="this.selectionLabel"/>
                         <span t-if="!this.selectionFits" class="text-warning">
-                            Not enough seats yet: tap another free table on this floor to combine it.
+                            Not enough seats yet: tap another free table on this floor to combine it<t t-if="this.state.canSplit">, or a partly occupied table to split the group</t>.
                         </span>
                         <button class="btn btn-link btn-sm p-0" t-on-click="() => this.clearSelection()">Clear</button>
                     </div>
@@ -300,11 +361,6 @@
                         t-att-disabled="!this.canConfirm"
                         t-on-click="() => this.confirm(true)">
                     Seat &amp; Open Table
-                </button>
-                <button class="btn btn-secondary btn-lg o_hw_seat_only"
-                        t-att-disabled="!this.canConfirm"
-                        t-on-click="() => this.confirm(false)">
-                    Seat Only
                 </button>
                 <button class="btn btn-light btn-lg" t-on-click="() => this.props.close()">Back</button>
             </t>
@@ -371,7 +427,7 @@
     <t t-name="hudson_pos_waitlist.Navbar" t-inherit="point_of_sale.Navbar" t-inherit-mode="extension">
         <xpath expr="//div[hasclass('status-buttons')]" position="inside">
             <button t-if="this.pos.showWaitlistButton"
-                    class="o_hw_navbar_btn btn btn-light btn-lg lh-lg position-relative order-first"
+                    class="o_hw_navbar_btn btn btn-light btn-lg lh-lg position-relative order-first d-inline-flex align-items-center text-nowrap flex-shrink-0"
                     t-on-click="() => this.openWaitlist()"
                     title="Waitlist" aria-label="Waitlist">
                 <i class="oi oi-fw" data-icon="notifications" aria-hidden="true"/>

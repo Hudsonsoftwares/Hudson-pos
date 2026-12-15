@@ -1,0 +1,232 @@
+// = Main Navbar ("shell bar")
+// ============================================================================
+// Indigo brand bar, white text and pill-shaped entries.
+// Hover = soft white wash, open section = brighter pill + accent underline.
+// Colours are literal on purpose: the bar is coloured in both colour schemes.
+.o_main_navbar {
+    --NavBar-entry-borderRadius: .55rem;
+    --NavBar-entry-color: #{$o-navbar-entry-color};
+    --NavBar-entry-color--hover: #fff;
+    --NavBar-entry-color--active: #fff;
+    --NavBar-entry-borderColor-active: transparent;
+    --NavBar-entry-backgroundColor: transparent;
+    --NavBar-entry-backgroundColor--hover: #{$o-navbar-entry-bg--hover};
+    --NavBar-entry-backgroundColor--focus: #{$o-navbar-entry-bg--hover};
+    --NavBar-entry-backgroundColor--active: #{$o-navbar-entry-bg--active};
+    --NavBar-menuToggle-color: #fff;
+    --NavBar-brand-color: #fff;
+
+    position: relative;
+    z-index: 2;
+    padding-left: map-get($spacers, 1);
+    padding-right: map-get($spacers, 2);
+    background: $o-navbar-gradient;
+    border-bottom: 1px solid $o-navbar-border-color;
+    box-shadow: $o-navbar-shadow;
+    color: $o-navbar-entry-color;
+
+    // Hairline accent along the bottom edge
+    &::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 -1px 0;
+        height: 1px;
+        background: linear-gradient(90deg, transparent, rgba($o-navbar-accent, .7) 30%, rgba($o-navbar-accent-2, .6) 70%, transparent);
+        pointer-events: none;
+    }
+
+    // Core entries use background-color: inherit, which repaints the bar
+    // on every entry. Declared first so the hover / open rules below win.
+    .o_nav_entry, .dropdown-toggle:not(.o-dropdown-toggle-custo):not(.o_switch_company_menu) {
+        background-color: transparent;
+    }
+
+    .o_menu_toggle {
+        color: #fff;
+        border-radius: .6rem;
+        transition: color .15s ease, background-color .15s ease;
+
+        &:hover {
+            color: #fff;
+            background-color: var(--NavBar-entry-backgroundColor--hover);
+        }
+
+        .o_menu_toggle_icon {
+            color: #fff;
+        }
+    }
+
+    // Current app: themed icon tile + bold name
+    .o_menu_brand {
+        color: #fff;
+        font-size: 1.05em;
+        font-weight: 650;
+        letter-spacing: -.01em;
+    }
+
+    .o_menu_brand_icon {
+        border-radius: 25%;
+    }
+
+    .o_zxs_brand_tile {
+        --zi-size: calc(var(--o-navbar-height) - #{$o-navbar-padding-v * 2} - 4px);
+        top: 2px;
+        height: var(--zi-size) !important;
+        width: var(--zi-size) !important;
+        font-size: calc(var(--zi-size) * .58) !important;
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, .18), 0 4px 10px -3px rgba(0, 0, 0, .45);
+    }
+
+    // App sections
+    .o_menu_sections {
+        gap: 2px;
+        padding-left: map-get($spacers, 3);
+        margin-left: map-get($spacers, 2);
+        border-left: 1px solid rgba(255, 255, 255, .12);
+
+        .o_nav_entry, .dropdown-toggle:not(.o-dropdown-toggle-custo) {
+            font-weight: 500;
+            color: var(--NavBar-entry-color);
+            transition: background-color .15s ease, color .15s ease;
+
+            &:hover {
+                color: #fff;
+            }
+        }
+
+        // Open section: brighter pill + accent underline
+        .dropdown-toggle.show, .o_nav_entry.active {
+            position: relative;
+            color: #fff;
+            background-color: var(--NavBar-entry-backgroundColor--active);
+
+            &::after {
+                content: "";
+                position: absolute;
+                left: 22%;
+                right: 22%;
+                bottom: -$o-navbar-padding-v + 1px;
+                height: 2px;
+                margin: 0;
+                border: 0;
+                border-radius: 2px;
+                background: linear-gradient(90deg, $o-navbar-accent, $o-navbar-accent-2);
+            }
+        }
+    }
+
+    // Systray: icon buttons with a white wash on hover
+    .o_menu_systray {
+        gap: 2px;
+
+        .o_nav_entry, .dropdown-toggle:not(.o-dropdown-toggle-custo) {
+            color: var(--NavBar-entry-color);
+            transition: background-color .15s ease, color .15s ease, transform .15s ease;
+
+            &:hover {
+                color: #fff;
+            }
+        }
+
+        .badge {
+            background-color: $o-navbar-badge-bg !important;
+            color: #fff !important;
+            box-shadow: 0 0 0 2px $o-navbar-background;
+        }
+    }
+
+    // Company switcher: glass chip with a building icon
+    .o_switch_company_menu:not(:disabled) {
+        // Fit inside the bar: core entries use a 34px line-height, so set
+        // an explicit height and a 1 line-height instead of extra padding.
+        gap: .4rem;
+        align-items: center;
+        align-self: center;
+        height: calc(var(--o-navbar-height) - #{$o-navbar-padding-v * 2} - 2px);
+        max-height: calc(var(--o-navbar-height) - #{$o-navbar-padding-v * 2} - 2px);
+        line-height: 1;
+        margin: 0 .25rem;
+        padding: 0 .7rem 0 .55rem;
+        border: 1px solid rgba(255, 255, 255, .16);
+        border-radius: 999px;
+        background-color: rgba(255, 255, 255, .06);
+        font-weight: 500;
+        color: #fff;
+        transition: background-color .15s ease, border-color .15s ease;
+
+        @include media-breakpoint-up(lg) {
+            &::before {
+                content: "business";
+                font-family: 'Material Symbols Outlined';
+                font-size: 1.15em;
+                line-height: 1;
+                color: $o-navbar-accent;
+            }
+        }
+
+        &::after {
+            content: "expand_more";
+            font-family: 'Material Symbols Outlined';
+            font-size: 1.1em;
+            line-height: 1;
+            opacity: .7;
+            transition: transform .2s ease;
+        }
+
+        &:hover, &.show {
+            border-color: rgba($o-navbar-accent, .7);
+            background-color: rgba($o-navbar-accent, .18);
+            color: #fff;
+        }
+
+        &.show::after {
+            transform: rotate(180deg);
+        }
+    }
+
+    // User avatar ring
+    .o_user_menu {
+        --Navbar-entry-margin: #{-$btn-padding-y};
+        --Navbar-entry-height: auto;
+
+        .o_avatar, img.rounded {
+            box-shadow: 0 0 0 2px $o-navbar-background, 0 0 0 3.5px rgba($o-navbar-accent, .55);
+            transition: box-shadow .15s ease;
+        }
+
+        &:hover .o_avatar, &:hover img.rounded, .show .o_avatar {
+            box-shadow: 0 0 0 2px $o-navbar-background, 0 0 0 3.5px $o-navbar-accent-2;
+        }
+    }
+
+    // Debug / misc icons
+    .o_debug_manager .dropdown-toggle, .o-dropdown--no-caret > .dropdown-toggle {
+        color: var(--NavBar-entry-color);
+    }
+}
+
+// Home menu: same shell bar (the core rules would make it transparent).
+.o_home_menu_background:not(.o_home_menu_background_custom):not(.o_in_studio) .o_main_navbar,
+.o_home_menu_background .o_main_navbar {
+    background: $o-navbar-gradient;
+    border-bottom-color: $o-navbar-border-color;
+    box-shadow: $o-navbar-shadow;
+
+    .o_menu_sections {
+        border-left: 0;
+    }
+}
+
+// Ensuring SuperUser Design menu is not compressed in Enterprise
+// ============================================================================
+body.o_is_superuser .o_menu_systray {
+    border-image-outset: map-get($border-widths, 5);
+}
+
+:where(.o_home_menu_background) .o_menu_systray {
+    .o_nav_entry, .dropdown-toggle:where(:not(:disabled)) {
+        &:hover {
+            background: rgba(255, 255, 255, .1);
+        }
+    }
+}

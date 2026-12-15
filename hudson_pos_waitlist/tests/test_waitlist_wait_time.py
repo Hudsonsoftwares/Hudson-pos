@@ -172,7 +172,7 @@ class TestWaitlistWaitTime(TestFrontendCommon):
         self.assertLess(before[1], before[2])
         g2.state = 'cancelled'
         self.assertEqual(self._waits(g3), [before[1]], "W-003 moves into W-002's slot")
-        g1.state = 'left'
+        g1.state = 'no_show'
         self.assertEqual(self._waits(g3), [before[0]])
 
     def test_quote_at_join_is_the_guest_own_estimate(self):

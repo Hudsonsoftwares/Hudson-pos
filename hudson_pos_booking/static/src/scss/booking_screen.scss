@@ -1,3 +1,8 @@
+// Booked status: brown / warm tan everywhere (gantt blocks, popover, badges, filters).
+$o-bk-booked: #d2a679;
+$o-bk-booked-light: #f3e4d3;
+$o-bk-booked-text: #3b2410; // contrast 8:1 on $o-bk-booked
+
 /* Odoo Enterprise Style Booking Screen: Gantt, List, Kanban & Calendar Views */
 
 .pos-booking-screen {
@@ -31,119 +36,506 @@
     color: #ffffff;
 }
 
-.pos-booking-search-box {
-    position: relative;
-    display: flex;
-    align-items: center;
-    background-color: #ffffff;
-    border: 1px solid #ced4da;
-    border-radius: 4px;
-    padding: 3px 8px;
+/* Odoo-style search bar (mirrors web.SearchBar / web.SearchBarMenu) */
+.pos-booking-searchview {
     min-width: 280px;
-    max-width: 480px;
+    max-width: 640px;
+    z-index: 100;
+
+    .input-group {
+        flex-wrap: nowrap;
+        align-items: center;
+        border: 1px solid #d1d5db;
+        border-radius: 18px;
+        background-color: #ffffff;
+        padding: 2px 12px;
+        min-height: 34px;
+        transition: border-color 0.15s ease;
+
+        &:focus-within {
+            border-color: #017e84;
+            box-shadow: 0 0 0 1px rgba(1, 126, 132, 0.2);
+        }
+    }
+
+    .o_searchview {
+        min-height: 28px;
+        cursor: text;
+        border: 0 !important;
+        box-shadow: none !important;
+        background: transparent !important;
+        padding: 0 !important;
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+    .o_searchview_input_container {
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+    }
+    .o_searchview_input {
+        min-width: 60px;
+        outline: none;
+        font-size: 0.9rem;
+        line-height: 1.3;
+    }
+    .o_searchview_facet {
+        flex-shrink: 0;
+        max-width: 100%;
+        line-height: 1.25;
+        border-radius: 0.375rem !important;
+        border: 1px solid #d8e5e6 !important;
+        background-color: #f3f9f9 !important;
+        min-height: 26px;
+        align-items: stretch;
+        overflow: hidden;
+    }
+    .o_searchview_facet_label {
+        min-height: 24px;
+        background-color: #d9eff0 !important;
+    }
+    .o_facet_groupby {
+        background-color: #d9eff0 !important;
+        color: #017e84;
+    }
+    .o_facet_favorite {
+        background-color: #fdf3d4 !important;
+        color: #e0a800;
+    }
+    .o_facet_remove {
+        color: #374151 !important;
+        opacity: 0.7;
+        text-decoration: none;
+        &:hover {
+            opacity: 1;
+            color: #111827 !important;
+        }
+    }
+    .o_searchview_dropdown_toggler {
+        border: 0 !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        color: #4b5563;
+        border-radius: 9999px !important;
+        padding: 0 0.45rem !important;
+        height: 30px;
+        &:hover,
+        &.active {
+            background-color: #f3f4f6 !important;
+            color: #111827;
+        }
+    }
+
+    .o_search_bar_menu {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 50%;
+        transform: translateX(-50%);
+        min-width: 640px;
+        max-width: 92vw;
+        z-index: 110;
+        border-radius: 0.75rem;
+        border: 1px solid #e5e7eb;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14) !important;
+        background-color: #ffffff;
+        overflow: hidden;
+
+        .o_dropdown_container {
+            flex: 1 1 0;
+            min-width: 195px;
+            padding: 1.15rem 1.25rem !important;
+        }
+        .border-end {
+            border-color: #eef0f2 !important;
+        }
+        .dropdown-divider {
+            border-top-color: #f0f1f3;
+            margin: 0.45rem 0;
+        }
+        .text-action {
+            color: #017e84;
+        }
+        .text-favourite {
+            color: #f3cc00;
+        }
+        .o_menu_item {
+            position: relative;
+            padding: 0.35rem 0.75rem 0.35rem 1.75rem;
+            cursor: pointer;
+            border-radius: 4px;
+            font-size: 0.95rem;
+            color: #374151;
+            &:hover {
+                background-color: #f3f4f6;
+            }
+        }
+        /* Odoo marks selected items with a check mark on the left */
+        .o_menu_item.selected::before {
+            content: "";
+            position: absolute;
+            left: 0.6rem;
+            top: 50%;
+            width: 0.35rem;
+            height: 0.65rem;
+            border: solid #017e84;
+            border-width: 0 2px 2px 0;
+            transform: translateY(-65%) rotate(45deg);
+        }
+        .o_bk_custom_group_select {
+            border: 0;
+            background-color: transparent;
+            box-shadow: none;
+            padding-left: 0.5rem;
+            padding-right: 1.75rem;
+            width: 100%;
+            font-size: 0.95rem;
+            color: #374151;
+            cursor: pointer;
+        }
+        .o_favorite_remove {
+            cursor: pointer;
+        }
+    }
 }
 
-.pos-booking-search-box:focus-within {
-    border-color: #714B67;
-    box-shadow: 0 0 0 0.2rem rgba(113, 75, 103, 0.25);
+/* View switcher: icon-only button group, like Odoo's .o_cp_switch_buttons */
+.pos-booking-view-switcher {
+    .o_switch_view {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 44px;
+        height: 36px;
+        padding: 0 0.75rem;
+        font-size: 1.2rem;
+        color: #374151;
+        background-color: #ffffff;
+        border: 1px solid #d8dadd;
+        box-shadow: none;
+
+        &:hover {
+            background-color: #f3f4f6;
+            color: #111827;
+        }
+        &.active {
+            background-color: #e6f2f3;
+            border-color: #8fcbce;
+            color: #111827;
+            z-index: 1;
+        }
+    }
 }
 
-.pos-booking-search-box .search-badge {
-    background-color: #e2f4ed;
-    color: #0d6832;
-    font-size: 0.8rem;
-    padding: 2px 8px;
-    border-radius: 12px;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin-right: 6px;
-    white-space: nowrap;
+/* ------------------------------------------------------------------ */
+/* Odoo web-client look for the List / Kanban / Pivot / Graph views     */
+/* (colours from Odoo 20: body #374151, headings #111827, borders       */
+/*  #d8dadd, muted #6b7280, view background #fff, bg-100 #f9fafb)        */
+/* ------------------------------------------------------------------ */
+$o-bk-body: #374151;
+$o-bk-heading: #111827;
+$o-bk-muted: #6b7280;
+$o-bk-border: #d8dadd;
+$o-bk-bg-100: #f9fafb;
+$o-bk-tag-bg: #e7e9ed;
+
+/* Shared: resource tag "Table 8 (chair)4" and status badges */
+.pos-booking-screen {
+    .o_bk_resource_tag {
+        background-color: $o-bk-tag-bg;
+        color: $o-bk-body;
+        border: 1px solid #d1d5db;
+        font-weight: 400;
+        font-size: 0.9em;
+        padding: 0.3em 0.75em;
+    }
+    .o_bk_status_badge {
+        font-weight: 500;
+        font-size: 0.9em;
+        padding: 0.4em 0.8em;
+    }
+    .o_bk_status_badge_booked { background-color: $o-bk-booked; color: $o-bk-booked-text; }
+    .o_bk_status_badge_checked_in { background-color: #28a745; color: #ffffff; }
+    .o_bk_status_badge_checked_out { background-color: #d5d8dc; color: #4b5563; }
+    .o_bk_status_badge_no_show { background-color: #d44c59; color: #ffffff; }
+
+    .o_bk_measures_menu {
+        position: absolute;
+        top: 100%;
+        left: 0;
+        min-width: 160px;
+        z-index: 1050;
+    }
+    .o_menu_item {
+        position: relative;
+        padding-left: 1.75rem;
+        cursor: pointer;
+    }
+    .o_bk_measures_menu .o_menu_item.selected::before {
+        content: "";
+        position: absolute;
+        left: 0.7rem;
+        top: 50%;
+        width: 0.35rem;
+        height: 0.65rem;
+        border: solid #017e84;
+        border-width: 0 2px 2px 0;
+        transform: translateY(-65%) rotate(45deg);
+    }
+    .o_pager_counter {
+        color: $o-bk-body;
+    }
 }
 
-.pos-booking-search-box input {
-    border: none;
-    outline: none;
-    width: 100%;
-    font-size: 0.875rem;
-    background: transparent;
+/* List view */
+.pos-booking-list {
+    color: $o-bk-body;
+    .o_list_table {
+        font-size: 1rem;
+        --bs-table-hover-bg: #f3f4f6;
+        thead th {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            background-color: #ffffff;
+            color: $o-bk-heading;
+            font-weight: 500;
+            white-space: nowrap;
+            border-bottom: 1px solid $o-bk-border;
+            padding: 0.65rem 0.6rem;
+        }
+        tbody td {
+            padding: 0.75rem 0.6rem;
+            vertical-align: middle;
+            border-bottom: 1px solid #e5e7eb;
+            color: $o-bk-body;
+        }
+        .o_data_cell:nth-child(2) {
+            color: $o-bk-heading;
+        }
+        .o_list_record_selector {
+            width: 44px;
+        }
+        .o_bk_notes_cell {
+            max-width: 280px;
+        }
+        tfoot td {
+            border: 0;
+            padding: 0.75rem 0.6rem;
+            color: $o-bk-heading;
+        }
+    }
 }
 
-/* View Switchers */
-.view-switcher-btn {
-    padding: 6px 14px;
-    color: #475569;
-    border: 1px solid #cbd5e1;
-    background-color: #f8fafc;
-    font-size: 13px;
-    font-weight: 600;
-    transition: all 0.15s ease;
+/* Kanban view */
+.pos-booking-kanban {
+    background-color: $o-bk-bg-100;
+    color: $o-bk-body;
+
+    .o_kanban_group {
+        flex: 1 0 320px;
+        max-width: 600px;
+        min-height: 0;
+    }
+    .o_kanban_header {
+        color: $o-bk-heading;
+        .o_column_title {
+            font-weight: 500;
+        }
+        .o_bk_column_guests {
+            color: $o-bk-body;
+            font-size: 1.05rem;
+        }
+    }
+    .o_column_folded {
+        flex: 0 0 48px;
+        border-right: 1px solid $o-bk-border;
+    }
+    .o_column_title_vertical {
+        writing-mode: vertical-rl;
+        white-space: nowrap;
+        color: $o-bk-heading;
+    }
+    .pos-booking-kanban-card {
+        background-color: #ffffff;
+        border: 1px solid $o-bk-border;
+        margin-bottom: -1px;
+        padding: 0.75rem;
+        font-size: 1rem;
+        &:hover {
+            position: relative;
+            z-index: 1;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+        }
+    }
+    .o_bk_kanban_name {
+        font-size: 1.2rem;
+        font-weight: 700;
+        color: $o-bk-heading;
+    }
+    .o_bk_kanban_status {
+        font-size: 1rem;
+        font-weight: 400;
+        padding: 0.45em 0.75em;
+        border-radius: 0.3rem;
+        color: $o-bk-heading;
+    }
+    .o_bk_kanban_status_waiting { background-color: #fbcf9f; cursor: pointer; }
+    .o_bk_kanban_status_booked { background-color: #cfe2f7; cursor: pointer; }
+    .o_bk_kanban_status_checked_in { background-color: #aee3b9; }
+    .o_bk_kanban_status_checked_out { background-color: #e5e7eb; }
+    .o_bk_kanban_status_no_show { background-color: #f6c1c6; }
+    .o_bk_party_badge {
+        background-color: $o-bk-tag-bg;
+        color: $o-bk-body;
+        border-radius: 0.3rem;
+        padding: 0.2em 0.45em;
+    }
+    .o_bk_kanban_notes {
+        color: $o-bk-muted;
+    }
 }
 
-.view-switcher-btn:hover {
-    background-color: #f1f5f9;
-    color: #1e293b;
+/* Pivot view (mirrors web/static/src/views/pivot/pivot_view.scss) */
+.pos-booking-pivot {
+    color: $o-bk-body;
+    .o_pivot table {
+        width: auto;
+        font-size: 1rem;
+        th, td {
+            padding: 0.6rem 0.6rem;
+            border-color: $o-bk-border !important;
+        }
+        .bg-100 {
+            background-color: #ffffff !important;
+        }
+        .o_pivot_measure_row,
+        .o_pivot_header_cell_closed,
+        .o_pivot_header_cell_opened {
+            &:hover {
+                background-color: #e5e7eb !important;
+            }
+        }
+        .o_pivot_header_cell_closed .oi,
+        .o_pivot_header_cell_opened .oi {
+            color: $o-bk-heading;
+        }
+        .o_pivot_cell_value {
+            text-align: right !important;
+            min-width: 70px;
+            color: $o-bk-heading;
+            font-variant-numeric: tabular-nums;
+        }
+    }
+    .o_pivot_groupby_menu {
+        z-index: 1050;
+    }
 }
 
-.view-switcher-btn.active {
-    background-color: #714B67 !important;
-    color: #ffffff !important;
-    border-color: #714B67 !important;
-    box-shadow: 0 2px 4px rgba(113, 75, 103, 0.25);
+/* Graph view */
+.pos-booking-graph {
+    .o_graph_canvas_container {
+        min-height: 300px;
+        border-color: $o-bk-border !important;
+    }
+    .o_bk_graph_canvas {
+        position: absolute;
+        inset: 1rem;
+    }
+    .form-switch .form-check-label {
+        font-size: 1rem;
+        color: $o-bk-body;
+    }
+    .form-switch .form-check-input:checked {
+        background-color: #28a745;
+        border-color: #28a745;
+    }
+}
+
+/* Odoo-style toolbar buttons used by pager / pivot / graph */
+.pos-booking-screen {
+    .o_pivot_buttons .btn-secondary,
+    .o_graph_buttons .btn-secondary,
+    .o_pager .btn-secondary {
+        background-color: #ffffff;
+        border-color: $o-bk-border;
+        color: $o-bk-body;
+        font-size: 1.2rem;
+        &:hover {
+            background-color: #f3f4f6;
+        }
+        &.active {
+            background-color: #e6f2f3;
+            border-color: #8fcbce;
+            color: $o-bk-heading;
+        }
+    }
+    .o_report_measures {
+        background-color: #714b67;
+        border-color: #714b67;
+        &:hover {
+            background-color: #5f3f57;
+            border-color: #5f3f57;
+        }
+    }
 }
 
 /* ========================================================= */
-/* 1. GANTT / TIMELINE VIEW (Matching Official Screenshot)   */
+/* 1. GANTT VIEW - same look as Odoo's POS booking gantt     */
 /* ========================================================= */
+$o-gantt-border: #d8dadd;
+$o-gantt-closed: #e7e9ed;
+$o-gantt-fold: #d8dadd;
+$o-gantt-resource-width: 280px;
+
 .pos-gantt-wrapper {
     flex: 1 1 auto;
     overflow: auto;
     position: relative;
     background-color: #ffffff;
+    color: #374151;
 }
 
 .pos-gantt-scrollable {
     min-width: 100%;
 }
 
+/* Header: "Resources" | date row over hour cells */
 .pos-gantt-header-row {
     display: flex;
     position: sticky;
     top: 0;
     z-index: 20;
-    background-color: #f8f9fa;
-    border-bottom: 2px solid #dee2e6;
+    background-color: #ffffff;
+    border-bottom: 1px solid $o-gantt-border;
 }
 
 .pos-gantt-resource-header {
-    width: 200px;
-    min-width: 200px;
-    max-width: 200px;
+    flex: 0 0 $o-gantt-resource-width;
+    width: $o-gantt-resource-width;
     position: sticky;
     left: 0;
     z-index: 30;
-    background-color: #f8f9fa;
-    border-right: 1px solid #dee2e6;
-    padding: 10px 16px;
-    font-weight: 700;
-    font-size: 0.9rem;
-    color: #495057;
+    background-color: #ffffff;
+    border-right: 1px solid $o-gantt-border;
     display: flex;
-    align-items: flex-end;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 1.05rem;
+    color: #111827;
 }
 
 .pos-gantt-timeline-header {
     display: flex;
     flex-direction: column;
-    flex-grow: 1;
+    flex: 1 1 auto;
 }
 
 .pos-gantt-date-label {
-    padding: 6px 16px;
-    font-weight: 600;
-    font-size: 0.9rem;
-    color: #495057;
-    border-bottom: 1px solid #e9ecef;
+    padding: 6px 12px;
+    font-size: 1.05rem;
+    color: #374151;
+    border-bottom: 1px solid $o-gantt-border;
 }
 
 .pos-gantt-hours-row {
@@ -151,146 +543,152 @@
 }
 
 .pos-gantt-hour-cell {
-    width: 80px;
+    flex: 1 1 0;
     min-width: 80px;
-    max-width: 80px;
     text-align: center;
     padding: 6px 0;
-    font-size: 0.78rem;
-    color: #6c757d;
-    border-right: 1px solid #e9ecef;
+    font-size: 1rem;
+    color: #374151;
+    border-right: 1px solid $o-gantt-border;
     user-select: none;
+
+    // Current hour, like Odoo's "today" column
+    &.o_gantt_today {
+        background-color: #fcf3dd;
+        box-shadow: inset 0 0 0 1px #f0c869;
+    }
 }
 
-/* Gantt Body Rows */
+.pos-gantt-fold-cell {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: #eef0f2;
+    border-right: 1px solid $o-gantt-border;
+    cursor: pointer;
+    user-select: none;
+
+    &:hover {
+        background-color: $o-gantt-fold;
+    }
+}
+
+.pos-gantt-fold-arrows {
+    font-size: 0.7rem;
+    color: #111827;
+    letter-spacing: 2px;
+}
+
+/* Rows */
 .pos-gantt-row {
     display: flex;
-    border-bottom: 1px solid #e9ecef;
-    min-height: 52px;
-    height: 52px;
-}
-
-.pos-gantt-row:hover {
-    background-color: #fafbfc;
+    border-bottom: 1px solid $o-gantt-border;
+    height: 62px;
 }
 
 .pos-gantt-resource-cell {
-    width: 200px;
-    min-width: 200px;
-    max-width: 200px;
+    flex: 0 0 $o-gantt-resource-width;
+    width: $o-gantt-resource-width;
     position: sticky;
     left: 0;
     z-index: 10;
     background-color: #ffffff;
-    border-right: 1px solid #dee2e6;
-    padding: 0 16px;
+    border-right: 1px solid $o-gantt-border;
+    padding: 0 14px;
     display: flex;
     align-items: center;
-    font-size: 0.88rem;
-    font-weight: 500;
-    color: #212529;
-    gap: 8px;
-    box-shadow: 2px 0 4px rgba(0,0,0,0.02);
-}
-
-.pos-gantt-row:hover .pos-gantt-resource-cell {
-    background-color: #fafbfc;
+    font-size: 1.05rem;
+    color: #111827;
+    white-space: nowrap;
 }
 
 .pos-gantt-timeline-track {
     display: flex;
     position: relative;
-    flex-grow: 1;
+    flex: 1 1 auto;
+    background-color: #ffffff;
 }
 
 .pos-gantt-slot {
-    width: 80px;
+    flex: 1 1 0;
     min-width: 80px;
-    max-width: 80px;
     height: 100%;
-    border-right: 1px solid #f1f3f5;
+    border-right: 1px solid $o-gantt-border;
     cursor: pointer;
-    transition: background-color 0.1s;
+    position: relative;
+    z-index: 2;
+
+    &:hover {
+        background-color: rgba(113, 75, 103, 0.12);
+    }
 }
 
-.pos-gantt-slot:hover {
-    background-color: rgba(113, 75, 103, 0.06);
+.pos-gantt-fold-slot {
+    flex: 0 0 auto;
+    height: 100%;
+    background-color: $o-gantt-fold;
+    border-right: 1px solid $o-gantt-border;
+    cursor: pointer;
+    position: relative;
+    z-index: 2;
 }
 
-/* Booking Pill / Card on Gantt (Peach / Tan matching screenshot) */
+/* Hours the table cannot be booked (outside opening hours / closing days) */
+.pos-gantt-closed {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background-color: $o-gantt-closed;
+    pointer-events: none;
+    z-index: 1;
+}
+
+/* Booking pill, coloured by status like Odoo */
 .pos-gantt-pill {
     position: absolute;
-    top: 6px;
-    height: 38px;
-    border-radius: 6px;
-    padding: 4px 10px;
-    font-size: 0.82rem;
-    font-weight: 600;
+    top: 13px;
+    height: 34px;
+    border-radius: 4px;
+    padding: 0 8px;
+    font-size: 1rem;
     display: flex;
     align-items: center;
     overflow: hidden;
     white-space: nowrap;
-    text-overflow: ellipsis;
     cursor: pointer;
     z-index: 5;
-    background-color: #f3be98 !important;
-    border: 1px solid #e2a87d !important;
-    color: #502808 !important;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
-    transition: transform 0.1s ease, box-shadow 0.1s ease;
-}
+    color: #1f2937;
+    background-color: #a6c6ec;
 
-.pos-gantt-pill:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.2);
-    z-index: 8;
-    filter: brightness(1.05);
+    &:hover {
+        z-index: 8;
+        filter: brightness(0.96);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+    }
+
+    &.o_bk_pill_booked { background-color: $o-bk-booked; color: $o-bk-booked-text; }
+    &.o_bk_pill_attended { background-color: #a3dca8; }
+    &.o_bk_pill_late { box-shadow: inset 4px 0 0 #c0392b; }
+    &.o_bk_pill_no_show { background-color: #f2a8ad; }
+    &.o_bk_pill_done { background-color: #d5d8dc; color: #4b5563; }
+    &.o_bk_pill_pending { background-color: #f6dc8c; }
 }
 
 .pos-gantt-resize-handle {
     position: absolute;
-    right: 0;
     top: 0;
     bottom: 0;
-    width: 10px;
+    width: 8px;
     cursor: ew-resize;
-    background: rgba(80, 40, 8, 0.15);
+    background: rgba(0, 0, 0, 0.12);
     opacity: 0;
-    transition: opacity 0.15s ease, background-color 0.15s ease;
-    border-top-right-radius: 6px;
-    border-bottom-right-radius: 6px;
+    transition: opacity 0.15s ease;
     z-index: 10;
 }
 
 .pos-gantt-pill:hover .pos-gantt-resize-handle {
-    opacity: 0.7;
-}
-
-.pos-gantt-resize-handle:hover {
     opacity: 1;
-    background: rgba(80, 40, 8, 0.35);
-}
-
-/* Vertical Current Time Marker */
-.pos-gantt-now-indicator {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 2px;
-    background-color: #dc3545;
-    z-index: 6;
-    pointer-events: none;
-}
-
-.pos-gantt-now-indicator::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: -4px;
-    width: 10px;
-    height: 10px;
-    background-color: #dc3545;
-    border-radius: 50%;
 }
 
 /* ========================================================= */
@@ -626,7 +1024,7 @@
 /* Phones: the search box takes its own full-width line instead of pushing the toolbar
    buttons (New Booking, Closing Day, view switcher) off the screen */
 @media (max-width: 576px) {
-    .pos-booking-search-box {
+    .pos-booking-searchview {
         min-width: 0;
         max-width: none;
         width: 100%;
@@ -634,5 +1032,523 @@
         margin-left: 0 !important;
         margin-right: 0 !important;
         order: 3;
+
+        .o_search_bar_menu {
+            min-width: 0;
+            width: 100%;
+            flex-direction: column;
+        }
+    }
+}
+
+// ==========================================================================
+// Create / Edit Booking dialog: same look as Odoo's POS "Create Booking"
+// form dialog (icon rows, underlined borderless fields, light state buttons).
+// ==========================================================================
+.pos-booking-dialog {
+    .modal-content {
+        border-radius: 0.5rem;
+        box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.25);
+    }
+    .modal-header {
+        padding: 1rem 1.5rem;
+        border-bottom: 0;
+        .modal-title {
+            font-size: 1.5rem;
+            font-weight: 500;
+            margin: 0;
+        }
+    }
+    .modal-body {
+        padding: 0.5rem 1.5rem 1rem;
+        max-height: calc(100vh - 220px);
+        overflow-y: auto;
+        font-size: 1rem;
+        .alert-warning {
+            background-color: #fdf3d8;
+            border: 0;
+            color: #5a4510;
+            padding: 0.75rem 1.5rem;
+        }
+    }
+    .modal-footer {
+        padding: 1rem 1.5rem;
+        border-top: 0;
+        .btn {
+            font-size: 1rem;
+            padding: 0.5rem 1rem;
+        }
+    }
+
+    .o_bk_row {
+        display: flex;
+        align-items: center;
+        min-height: 2.6rem;
+        margin-bottom: 0.6rem;
+    }
+    .o_bk_icon {
+        width: 2.2rem;
+        flex-shrink: 0;
+        color: #6c757d;
+        font-size: 1.25rem;
+    }
+    .o_bk_input {
+        flex: 1 1 auto;
+        width: 100%;
+        min-width: 0;
+        padding: 0.25rem 0;
+        border: 0;
+        border-bottom: 1px solid transparent;
+        border-radius: 0;
+        background: transparent;
+        color: #212529;
+        outline: none;
+        &::placeholder {
+            color: #8f959b;
+        }
+        &:hover {
+            border-bottom-color: #ced4da;
+        }
+        &:focus, &:focus-within {
+            border-bottom-color: #017e84;
+        }
+    }
+    .o_bk_input_title {
+        font-size: 1.15rem;
+        border-bottom-color: #ced4da;
+    }
+    .o_bk_input_auto {
+        flex: 0 0 auto;
+        width: auto;
+    }
+    .o_bk_input_seats {
+        flex: 0 0 auto;
+        width: 3.5rem;
+    }
+    .o_bk_textarea {
+        resize: vertical;
+    }
+    .o_bk_select {
+        border: 0;
+        background-color: transparent;
+        outline: none;
+        cursor: pointer;
+        padding: 0.25rem 0;
+    }
+    select.o_bk_input {
+        appearance: auto;
+    }
+    .o_bk_tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        white-space: nowrap;
+        padding: 0.25rem 0.75rem;
+        border-radius: 1rem;
+        background-color: #e7e9ed;
+        color: #374151;
+        font-size: 0.95rem;
+    }
+    .o_bk_tag_delete {
+        cursor: pointer;
+        font-size: 0.9rem;
+        opacity: 0.7;
+        &:hover {
+            opacity: 1;
+        }
+    }
+
+    .o_bk_state_btn {
+        background-color: #e7e9ed;
+        border: 1px solid #e7e9ed;
+        color: #374151;
+        &:hover {
+            background-color: #d8dadd;
+        }
+        &.active {
+            background-color: #a7c8f0;
+            border-color: #a7c8f0;
+            color: #1f2937;
+        }
+        &.o_bk_state_no_show {
+            color: #d44c59;
+            &.active {
+                background-color: #d44c59;
+                border-color: #d44c59;
+                color: #fff;
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Gantt interactions: occupancy shading, drag selection, drag ghost,   */
+/* booking details popover                                              */
+/* Layers (bottom -> top): slots 2, closed hours 1 (no pointer),        */
+/* occupied 3 (no pointer), selection 4, cards 5, ghost 9.              */
+/* ------------------------------------------------------------------ */
+.pos-gantt-timeline-track {
+    // Horizontal drags select / move; vertical swipes still scroll the resource list.
+    touch-action: pan-y;
+    user-select: none;
+}
+
+.pos-gantt-slot {
+    cursor: crosshair;
+}
+
+/* Occupied time of a table (brown): a separate layer, never a booking record */
+
+.pos-gantt-selection {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    padding: 0 6px;
+    font-size: 0.85rem;
+    color: #3b2b38;
+    background-color: rgba(113, 75, 103, 0.18);
+    border: 2px dashed #714b67;
+    border-radius: 4px;
+    pointer-events: none;
+}
+
+.pos-gantt-pill {
+    cursor: grab;
+    touch-action: none;
+    &:focus-visible {
+        outline: 2px solid #017e84;
+        outline-offset: 1px;
+    }
+    &.o_bk_pill_dragging {
+        opacity: 0.35;
+    }
+}
+
+.pos-gantt-ghost {
+    z-index: 9;
+    cursor: grabbing;
+    pointer-events: none;
+    border: 2px dashed #374151;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    &.o_bk_ghost_invalid {
+        border-color: #d44c59;
+        background-color: #f6c1c6 !important;
+    }
+}
+
+.o_bk_popover {
+    position: fixed;
+    z-index: 1055;
+    background-color: #ffffff;
+    border-radius: 8px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+    color: #374151;
+    font-size: 1rem;
+
+    .o_bk_popover_arrow {
+        position: absolute;
+        width: 14px;
+        height: 14px;
+        background-color: #ffffff;
+        transform: translateX(-50%) rotate(45deg);
+    }
+    &.o_bk_popover_bottom .o_bk_popover_arrow { top: -7px; }
+    &.o_bk_popover_top .o_bk_popover_arrow { bottom: -7px; }
+
+    .o_bk_popover_header {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        padding: 0.9rem 1.25rem;
+        border-radius: 8px 8px 0 0;
+        &.o_bk_pill_booked { background-color: $o-bk-booked-light; color: $o-bk-booked-text; }
+        &.o_bk_pill_attended { background-color: #dcf1de; }
+        &.o_bk_pill_no_show { background-color: #f9dcdf; }
+        &.o_bk_pill_done { background-color: #eceef1; }
+        &.o_bk_pill_pending { background-color: #fbf0cf; }
+    }
+    .o_bk_popover_title {
+        font-size: 1.25rem;
+        font-weight: 500;
+        color: #111827;
+    }
+    .o_bk_popover_close {
+        font-size: 1.3rem;
+        color: #111827;
+        text-decoration: none;
+    }
+    .o_bk_popover_body {
+        padding: 1rem 1.25rem 0.5rem;
+    }
+    .o_bk_popover_line {
+        display: flex;
+        align-items: flex-start;
+        gap: 1rem;
+        margin-bottom: 0.5rem;
+        .oi {
+            width: 1.25rem;
+            color: #6b7280;
+            font-size: 1.15rem;
+        }
+    }
+    .o_bk_popover_footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        padding: 0.75rem 1.25rem 1rem;
+    }
+    .o_bk_popover_states .o_bk_state_btn {
+        background-color: #ffffff;
+        border: 1px solid #d8dadd;
+        color: #374151;
+        &.active.o_bk_state_booked { background-color: #a6c6ec; border-color: #a6c6ec; }
+        &.active.o_bk_state_checked_in { background-color: #a3dca8; border-color: #a3dca8; }
+        &.active.o_bk_state_no_show_active { background-color: #f2a8ad; border-color: #f2a8ad; }
+    }
+    .o_bk_popover_delete {
+        font-size: 1.2rem;
+        background-color: #ffffff;
+        border-color: #d8dadd;
+    }
+}
+
+// Table field of the booking dialog: tag + autocomplete (Odoo many2many tags look)
+.pos-booking-dialog {
+    .o_bk_table_field {
+        cursor: text;
+        &.o_bk_table_field_open {
+            border-bottom-color: #017e84;
+        }
+    }
+    .o_bk_table_input {
+        border: 0;
+        outline: 0;
+        background: transparent;
+        min-width: 4rem;
+        padding: 0;
+    }
+    .o_bk_table_caret {
+        cursor: pointer;
+        color: #6c757d;
+    }
+    .o_bk_table_dropdown {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 100%;
+        top: auto;
+        max-height: 22rem;
+        overflow-y: auto;
+        margin-bottom: 0.25rem;
+        z-index: 1060;
+        border-radius: 0.5rem;
+        box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
+        .dropdown-item {
+            padding: 0.35rem 1.5rem;
+            &:hover,
+            &:focus {
+                background-color: #e9ecef;
+            }
+        }
+    }
+    .o_bk_table_busy {
+        font-style: italic;
+        color: #6c757d;
+        font-size: 0.9em;
+    }
+    .o_bk_table_more {
+        color: #017e84;
+        padding-left: 2.25rem !important;
+    }
+}
+
+// ===== Gantt: block edges, Total row, Closing Day dialog, typography =====
+.pos-gantt-resize-handle {
+    width: 10px;
+    touch-action: none;
+    &.o_bk_resize_start { left: 0; border-radius: 4px 0 0 4px; }
+    &.o_bk_resize_end { right: 0; border-radius: 0 4px 4px 0; }
+}
+.pos-gantt-pill {
+    cursor: pointer;
+    &.o_bk_pill_movable { cursor: grab; }
+    &.o_bk_pill_dragging { opacity: 0.35; }
+    .o_bk_pill_label {
+        font-weight: 600;
+        font-size: 0.95rem;
+        line-height: 1.2;
+    }
+}
+.pos-gantt-total-row {
+    height: 60px;
+    background-color: #ffffff;
+    border-top: 2px solid #c9ccd1;
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    .pos-gantt-resource-cell {
+        background-color: #ffffff;
+        font-weight: 700;
+    }
+    .pos-gantt-total-track {
+        background-color: #ffffff;
+        pointer-events: none;
+        padding-top: 6px;
+    }
+    .pos-gantt-total-bar {
+        position: absolute;
+        bottom: 0;
+        min-height: 1.25rem;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        background-color: #c9b2c3; // Odoo gantt total bars
+        border-right: 1px solid #ffffff;
+        overflow: hidden;
+    }
+    .pos-gantt-total-count {
+        font-size: 0.875rem;
+        line-height: 1.25rem;
+        color: #1f2937;
+    }
+}
+.o_bk_closing_dialog {
+    .o_bk_closing_type_picker {
+        position: relative;
+        width: 100%;
+    }
+    .o_bk_closing_type_trigger {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0.45rem 0.25rem;
+        background: transparent;
+        border: 0;
+        border-bottom: 1px solid #d8dadd;
+        border-radius: 0;
+        font-size: 1rem;
+        color: #1f2937;
+        text-align: left;
+        cursor: pointer;
+        &:hover,
+        &.is-open {
+            border-bottom-color: #017e84;
+        }
+    }
+    .o_bk_closing_type_caret {
+        font-size: 0.8rem;
+        color: #6b7280;
+    }
+    .o_bk_closing_type_menu {
+        position: absolute;
+        top: 100%;
+        left: 0;
+        right: 0;
+        z-index: 30;
+        margin-top: 2px;
+        padding: 0.35rem 0;
+        background: #ffffff;
+        border: 1px solid #e5e7eb;
+        border-radius: 0.375rem;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+    }
+    .o_bk_closing_type_option {
+        display: block;
+        width: 100%;
+        padding: 0.55rem 1rem;
+        background: transparent;
+        border: 0;
+        font-size: 1rem;
+        color: #1f2937;
+        text-align: left;
+        cursor: pointer;
+        &:hover {
+            background-color: #f8f9fa;
+        }
+        &.is-selected {
+            font-weight: 700;
+            background-color: #f3f4f6;
+        }
+    }
+    .o_bk_closing_grid {
+        display: grid;
+        grid-template-columns: minmax(7rem, max-content) 1fr;
+        align-items: center;
+        gap: 1rem 1.5rem;
+    }
+    .o_bk_closing_label {
+        font-weight: 600;
+        font-size: 1rem;
+        color: #374151;
+        margin: 0;
+    }
+    .o_bk_input,
+    .o_bk_select {
+        font-size: 1rem;
+        border-bottom: 1px solid #d8dadd;
+    }
+    .modal-footer .btn {
+        min-height: 2.75rem;
+        min-width: 6rem;
+        font-size: 1rem;
+    }
+    @media (max-width: 575.98px) {
+        .o_bk_closing_grid { grid-template-columns: 1fr; gap: 0.35rem; }
+    }
+}
+// Typography: one consistent scale on the booking screen, like Odoo's control panel
+// (body text 1rem, breadcrumb 1.3rem, regular-weight resource names, bold headers only).
+.pos-booking-screen {
+    .pos-booking-control-panel {
+        font-size: 1rem;
+        .btn {
+            font-size: 1rem;
+            min-height: 2.5rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .o_bk_nav_group .btn { min-width: 2.75rem; }
+        .o_bk_breadcrumb { font-size: 1.3rem; color: #374151; }
+        .o_bk_period_title { font-size: 1.05rem; font-weight: 600; color: #111827; }
+    }
+    .pos-booking-searchview {
+        .o_searchview { min-height: 32px; font-size: 0.95rem; }
+        .o_searchview_input { font-size: 0.95rem; }
+        .o_searchview_facet { line-height: 1.25; }
+        .o_facet_value { font-size: 0.9rem; color: #374151; }
+        .o_searchview_facet_label { min-height: 24px; padding: 0 0.35rem !important; }
+        .o_search_bar_menu {
+            font-size: 1rem;
+            .o_dropdown_title { font-size: 1.1rem; font-weight: 600; }
+            .o_menu_item { padding-top: 0.35rem; padding-bottom: 0.35rem; color: #374151; }
+            .form-select { font-size: 1rem; }
+        }
+    }
+    .pos-gantt-resource-header { font-size: 1.05rem; font-weight: 700; }
+    .pos-gantt-resource-cell { font-size: 1.05rem; font-weight: 400; color: #111827; }
+    .pos-gantt-date-label { font-size: 1.05rem; font-weight: 400; color: #374151; }
+    .pos-gantt-hour-cell { font-size: 1rem; font-weight: 400; color: #374151; }
+    .o_bk_popover_title { font-weight: 600; }
+    .o_bk_popover_line { font-size: 1rem; line-height: 1.4; }
+}
+
+// Keep the POS top navbar height and tab alignment identical across Orders and Register
+.pos .pos-topheader {
+    min-height: 60px;
+
+    .pos-rightheader .status-buttons .input-group,
+    .pos-rightheader .status-buttons .input-container.form-control-lg {
+        min-height: 0;
+        height: 44px;
+        padding-top: 0.25rem;
+        padding-bottom: 0.25rem;
     }
 }

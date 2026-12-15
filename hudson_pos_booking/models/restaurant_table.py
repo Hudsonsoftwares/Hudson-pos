@@ -361,11 +361,17 @@ class RestaurantTable(models.Model):
                 all_tables |= curr
             root = curr
 
-            # 2. Find all descendants of root (Odoo native merged tables)
-            descendants = self.search([('parent_id', '=', root.id)])
-            all_tables |= descendants
-            for child in descendants:
-                all_tables |= self.search([('parent_id', '=', child.id)])
+            # 2. Find all descendants of root across arbitrary-depth chains (with cycle guard)
+            queue = [root]
+            seen_desc = {root.id}
+            while queue:
+                curr_ids = [t.id for t in queue]
+                children = self.search([('parent_id', 'in', curr_ids), ('id', 'not in', list(seen_desc))])
+                if not children:
+                    break
+                all_tables |= children
+                seen_desc.update(children.ids)
+                queue = list(children)
 
             # 3. Tables linked via appointment.resource.linked_resource_ids
             if table.appointment_resource_id:

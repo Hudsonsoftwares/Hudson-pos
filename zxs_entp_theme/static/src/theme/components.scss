@@ -1,0 +1,665 @@
+// = ZXS design system: global component skin
+// ============================================================================
+// Applies to every backend app. Only theme variables are used for colours so
+// the dark bundle (which recompiles this file with dark variables) flips them
+// automatically. Shadows use literal black: $o-black is white in dark mode.
+
+$zxs-is-dark: $o-webclient-color-scheme == dark;
+$zxs-accent: $o-brand-primary;
+$zxs-action: $o-action;
+$zxs-surface: $o-view-background-color;
+$zxs-ring: 0 0 0 3px rgba($o-action, .18);
+$zxs-ease: cubic-bezier(.2, .8, .2, 1);
+
+$zxs-shadow-xs: 0 1px 2px rgba(15, 23, 42, if($zxs-is-dark, .4, .05));
+$zxs-shadow-sm: 0 1px 2px rgba(15, 23, 42, if($zxs-is-dark, .45, .06)), 0 2px 8px -2px rgba(15, 23, 42, if($zxs-is-dark, .5, .08));
+$zxs-shadow-md: 0 2px 4px rgba(15, 23, 42, if($zxs-is-dark, .4, .05)), 0 14px 30px -12px rgba(15, 23, 42, if($zxs-is-dark, .7, .2));
+$zxs-shadow-accent: 0 12px 28px -14px rgba($o-brand-primary, .55);
+
+// -----------------------------------------------------------------------------
+// Base
+// -----------------------------------------------------------------------------
+.o_web_client {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv11", "ss01";
+
+    ::selection {
+        background: rgba($o-brand-primary, .22);
+    }
+
+    // Thin, rounded scrollbars everywhere
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: rgba($o-gray-600, .45) transparent;
+    }
+
+    ::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+    }
+
+    ::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+        background-color: rgba($o-gray-600, .35);
+        border: 3px solid transparent;
+        border-radius: 999px;
+        background-clip: content-box;
+
+        &:hover {
+            background-color: rgba($o-gray-600, .6);
+        }
+    }
+
+    a:not(.btn):not(.dropdown-item):not(.nav-link):not(.o_menu_toggle):not(.o_app) {
+        transition: color .15s ease;
+    }
+
+    h1, h2, h3, .h1, .h2, .h3 {
+        letter-spacing: -.015em;
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Buttons
+// -----------------------------------------------------------------------------
+.btn {
+    font-weight: 500;
+    letter-spacing: .005em;
+
+    &:focus-visible {
+        box-shadow: $zxs-ring !important;
+    }
+}
+
+.btn-primary {
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, 0));
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .12), inset 0 1px 0 rgba(255, 255, 255, .14);
+
+    &:hover:not(:disabled):not(.disabled) {
+        box-shadow: $zxs-shadow-accent, inset 0 1px 0 rgba(255, 255, 255, .14);
+        transform: translateY(-1px);
+    }
+
+    &:active:not(:disabled) {
+        transform: translateY(0);
+    }
+}
+
+.btn-secondary:not(.o_switch_view):not(.o_arrow_button) {
+    box-shadow: $zxs-shadow-xs;
+
+    &:hover:not(:disabled):not(.disabled) {
+        box-shadow: $zxs-shadow-sm;
+    }
+}
+
+.btn-link {
+    text-decoration: none;
+
+    &:hover {
+        text-decoration: none;
+    }
+}
+
+.btn-outline-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: $zxs-shadow-accent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .btn, .o_kanban_record, .o_stat_button {
+        transform: none !important;
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Inputs & selections
+// -----------------------------------------------------------------------------
+.form-control, .form-select {
+    border-radius: $o-border-radius;
+    transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+
+    &:hover:not(:disabled):not(:focus) {
+        border-color: $o-gray-500;
+    }
+
+    &:focus {
+        border-color: $o-action;
+        box-shadow: $zxs-ring;
+    }
+}
+
+// Odoo's underlined field inputs: grey underline, brand underline on focus.
+.o_field_widget, .o_input_dropdown {
+    .o_input {
+        transition: border-color .15s ease, box-shadow .15s ease;
+    }
+}
+
+.o_form_view .o_form_editable, .o_form_view:not(.o_form_readonly) {
+    .o_field_widget:not(.o_readonly_modifier) .o_input:hover:not(:focus) {
+        border-color: $o-gray-500;
+    }
+}
+
+.o_input:not(.border-0):not(.o_searchview_input):is(:focus, :focus-within) {
+    border-color: $o-action !important;
+    box-shadow: 0 1px 0 0 $o-action;
+}
+
+.form-check-input {
+    transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
+
+    &:hover:not(:disabled) {
+        border-color: $o-action;
+    }
+
+    &:focus {
+        box-shadow: $zxs-ring;
+    }
+}
+
+.form-switch .form-check-input {
+    cursor: pointer;
+}
+
+// Autocomplete & select dropdowns (many2one, many2many tags, selection)
+.o-autocomplete--dropdown-menu, .o_select_menu_menu, .o_m2o_dropdown_option {
+    border-radius: .75rem !important;
+}
+
+.o-autocomplete--dropdown-item, .o_select_menu_item {
+    border-radius: .45rem;
+    margin: 0 .3rem;
+}
+
+.o-autocomplete--dropdown-item > a.ui-state-active, .o-autocomplete--dropdown-item > a:hover,
+.o_select_menu_item.focus, .o_select_menu_item:hover {
+    background-color: rgba($zxs-accent, .1) !important;
+    color: inherit;
+}
+
+// Badge-style selection widget
+.o_field_selection_badge .o_selection_badge, .o_field_radio_badge .o_selection_badge {
+    border-radius: 999px;
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+
+    &.active {
+        background-color: rgba($zxs-accent, .12);
+        border-color: rgba($zxs-accent, .5);
+        color: $o-action;
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Badges & tags
+// -----------------------------------------------------------------------------
+.badge {
+    border-radius: 999px;
+    padding: .3em .65em;
+    letter-spacing: .01em;
+}
+
+.o_tag {
+    border-radius: 999px !important;
+    font-weight: 500;
+}
+
+// -----------------------------------------------------------------------------
+// Control panel: white surface, breadcrumb, search, view switcher
+// -----------------------------------------------------------------------------
+.o_control_panel {
+    background-color: $zxs-surface;
+    border-bottom: 1px solid $o-gray-300 !important;
+    box-shadow: 0 1px 3px -1px rgba(15, 23, 42, if($zxs-is-dark, .5, .06));
+
+    .breadcrumb {
+        font-size: 1.05rem;
+
+        .breadcrumb-item:not(.active) a {
+            color: $o-gray-600;
+
+            &:hover {
+                color: $o-action;
+            }
+        }
+
+        .breadcrumb-item.active, .o_last_breadcrumb_item {
+            font-weight: 650;
+            color: $o-main-text-color;
+            letter-spacing: -.01em;
+        }
+    }
+
+    .o_last_breadcrumb_item, .o_breadcrumb .active {
+        font-weight: 650;
+    }
+}
+
+// Search bar: rounded field + attached toggler, one focus ring for both
+.o_cp_searchview {
+    border-radius: .65rem !important;
+    transition: box-shadow .15s ease;
+
+    &:focus-within {
+        box-shadow: $zxs-ring;
+
+        .o_searchview, .o_searchview_dropdown_toggler {
+            border-color: $o-action !important;
+        }
+    }
+
+    .o_searchview_dropdown_toggler {
+        border-color: $o-gray-300 !important;
+        border-radius: 0 .65rem .65rem 0 !important;
+        background-color: $zxs-surface;
+        color: $o-gray-600;
+
+        &:hover {
+            background-color: $o-gray-100;
+            color: $o-action;
+        }
+    }
+}
+
+.o_searchview {
+    border: 1px solid $o-gray-300 !important;
+    border-radius: .65rem 0 0 .65rem !important;
+    background-color: $zxs-surface;
+    transition: border-color .15s ease;
+
+    &:only-child {
+        border-radius: .65rem !important;
+    }
+
+    .o_searchview_icon {
+        color: $o-gray-600;
+    }
+
+    .o_searchview_facet {
+        border-radius: 999px;
+        overflow: hidden;
+        border: 0;
+        background: rgba($zxs-accent, .1);
+
+        .o_searchview_facet_label {
+            background: $zxs-accent !important;
+            color: #fff !important;
+            border-radius: 999px 0 0 999px;
+        }
+
+        .o_facet_values {
+            color: $o-main-text-color;
+        }
+    }
+}
+
+// View switcher: segmented control
+.o_cp_switch_buttons.btn-group {
+    padding: 3px;
+    gap: 2px;
+    border-radius: .65rem;
+    background-color: $o-gray-200;
+
+    > .o_switch_view {
+        border: 0 !important;
+        border-radius: .5rem !important;
+        background: transparent;
+        color: $o-gray-600;
+        box-shadow: none;
+
+        &:hover {
+            color: $o-main-text-color;
+            background-color: rgba($zxs-surface, .6);
+        }
+
+        &.active {
+            color: $o-action;
+            background-color: $zxs-surface;
+            box-shadow: $zxs-shadow-sm;
+        }
+    }
+}
+
+// Pager
+.o_pager {
+    .o_pager_value {
+        border-radius: .4rem;
+    }
+
+    .o_pager_previous, .o_pager_next {
+        border-radius: .5rem !important;
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Search panel (left sidebar filters)
+// -----------------------------------------------------------------------------
+.o_search_panel {
+    background-color: $zxs-surface;
+    border-right: 1px solid $o-gray-300;
+
+    .o_search_panel_section_header {
+        text-transform: uppercase;
+        font-size: .72rem;
+        letter-spacing: .08em;
+        color: $o-gray-600;
+    }
+
+    .o_search_panel_category_value_header, .o_search_panel_filter_value {
+        border-radius: .45rem;
+        transition: background-color .12s ease;
+
+        &:hover {
+            background-color: rgba($zxs-accent, .07);
+        }
+    }
+
+    .o_search_panel_category_value_header.active {
+        background-color: rgba($zxs-accent, .12) !important;
+        color: $o-action !important;
+        font-weight: 600;
+    }
+}
+
+// -----------------------------------------------------------------------------
+// List view
+// -----------------------------------------------------------------------------
+.o_list_renderer {
+    .o_list_table {
+        thead {
+            th {
+                background-color: $o-gray-100;
+                color: $o-gray-600;
+                font-size: .76rem;
+                font-weight: 600;
+                text-transform: uppercase;
+                letter-spacing: .05em;
+                border-bottom: 1px solid $o-gray-300;
+
+                &:hover {
+                    color: $o-main-text-color;
+                }
+            }
+        }
+
+        tbody > tr.o_data_row {
+            transition: background-color .1s ease;
+
+            > td {
+                border-color: rgba($o-gray-300, .7);
+            }
+
+            &:hover > td {
+                background-color: rgba($zxs-accent, .045);
+            }
+
+            &.o_data_row_selected > td, &.table-info > td {
+                background-color: rgba($zxs-accent, .09) !important;
+            }
+
+            &:hover > td:first-child {
+                box-shadow: inset 3px 0 0 $zxs-accent;
+            }
+        }
+
+        .o_group_header {
+            background-color: $o-gray-100;
+            font-weight: 600;
+
+            &:hover {
+                background-color: $o-gray-200;
+            }
+        }
+
+        tfoot {
+            border-top: 1px solid $o-gray-300;
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Kanban view: rounded cards that lift on hover
+// -----------------------------------------------------------------------------
+.o_kanban_renderer {
+    .o_kanban_record:not(.o_kanban_ghost):not(.o_kanban_quick_create) {
+        border-radius: .75rem;
+        border: 1px solid $o-gray-300;
+        box-shadow: $zxs-shadow-xs;
+        transition: transform .2s $zxs-ease, box-shadow .2s ease, border-color .2s ease;
+
+        &:hover, &:focus-within {
+            transform: translateY(-2px);
+            border-color: rgba($zxs-accent, .35);
+            box-shadow: $zxs-shadow-md;
+        }
+    }
+
+    &.o_kanban_grouped {
+        .o_kanban_group {
+            border-radius: .85rem;
+        }
+
+        .o_kanban_header_title, .o_column_title {
+            font-weight: 650;
+            letter-spacing: -.005em;
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Form view: elevated sheet, modern statusbar, smart buttons
+// -----------------------------------------------------------------------------
+.o_form_view {
+    .o_form_sheet_bg {
+        background-color: $o-webclient-background-color;
+    }
+
+    .o_form_sheet_bg > .o_form_sheet {
+        border: 1px solid $o-gray-300;
+        border-radius: 1rem;
+        box-shadow: $zxs-shadow-sm;
+    }
+
+    .oe_title h1, .oe_title .h1 {
+        font-weight: 650;
+        letter-spacing: -.02em;
+    }
+
+    .o_form_label, .o_td_label .o_form_label {
+        color: $o-gray-700;
+        font-weight: 500;
+    }
+
+    .o_horizontal_separator, .o_group .o_horizontal_separator {
+        color: $o-gray-600;
+        font-size: .78rem;
+        font-weight: 650;
+        letter-spacing: .08em;
+        text-transform: uppercase;
+        border-bottom: 1px solid $o-gray-300;
+        padding-bottom: .35rem;
+    }
+}
+
+.o_form_statusbar {
+    .o_statusbar_buttons .btn {
+        border-radius: .55rem;
+    }
+}
+
+// Status bar: current stage is a solid brand chevron
+.o_field_statusbar > .o_statusbar_status {
+    --o-statusbar-radius: .55rem;
+
+    .o_arrow_button:not(.d-none) {
+        --#{$prefix}btn-hover-bg: #{rgba($zxs-accent, .08)};
+        --#{$prefix}btn-disabled-bg: #{$o-brand-primary};
+        --#{$prefix}btn-disabled-color: #fff;
+        --#{$prefix}btn-active-bg: #{rgba($zxs-accent, .14)};
+        font-weight: 500;
+
+        &.o_arrow_button_current {
+            --#{$prefix}btn-bg: #{$o-brand-primary};
+            --#{$prefix}btn-color: #fff;
+            --#{$prefix}btn-hover-bg: #{$o-brand-primary};
+            --#{$prefix}btn-hover-color: #fff;
+            font-weight: 600;
+        }
+    }
+}
+
+// Smart buttons
+.o-form-buttonbox, .oe_button_box {
+    .o_stat_button, .oe_stat_button {
+        transition: background-color .15s ease, color .15s ease;
+
+        &:hover {
+            background-color: rgba($zxs-accent, .06);
+
+            .o_stat_value, .o_button_icon {
+                color: $o-action;
+            }
+        }
+
+        .o_button_icon {
+            color: $o-gray-600;
+            transition: color .15s ease;
+        }
+
+        .o_stat_value {
+            font-weight: 650;
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Cards, modals, popovers, toasts
+// -----------------------------------------------------------------------------
+.card {
+    border-color: $o-gray-300;
+    border-radius: .85rem;
+}
+
+.modal-content {
+    border-radius: 1rem;
+    overflow: hidden;
+    box-shadow: 0 30px 70px -20px rgba(0, 0, 0, .45), 0 0 0 1px rgba(15, 23, 42, if($zxs-is-dark, .6, .06));
+}
+
+.modal-header {
+    border-bottom-color: $o-gray-200;
+    padding-top: 1rem;
+    padding-bottom: 1rem;
+
+    .modal-title {
+        font-weight: 650;
+        letter-spacing: -.01em;
+    }
+}
+
+.modal-footer {
+    background-color: $o-gray-100;
+    border-top-color: $o-gray-200;
+}
+
+.modal.o_technical_modal .modal-content, .modal .modal-content {
+    animation: zxs_modal_in .2s $zxs-ease;
+}
+
+@keyframes zxs_modal_in {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(.985);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+.popover {
+    box-shadow: $zxs-shadow-md;
+}
+
+.tooltip-inner {
+    font-weight: 500;
+    box-shadow: 0 6px 18px -6px rgba(0, 0, 0, .35);
+}
+
+.o_notification {
+    border-radius: .85rem !important;
+    box-shadow: $zxs-shadow-md !important;
+    overflow: hidden;
+}
+
+.alert {
+    border-radius: .75rem;
+}
+
+// -----------------------------------------------------------------------------
+// Chatter
+// -----------------------------------------------------------------------------
+.o-mail-Chatter {
+    .o-mail-Chatter-topbar .btn {
+        border-radius: .55rem;
+    }
+}
+
+.o-mail-Message {
+    border-radius: .75rem;
+    transition: background-color .15s ease;
+}
+
+.o-mail-Composer-input, .o-mail-Composer-inputContainer {
+    border-radius: .75rem !important;
+}
+
+// -----------------------------------------------------------------------------
+// Settings
+// -----------------------------------------------------------------------------
+.o_settings_container .o_setting_box, .o_settings_container .o_setting_container {
+    border-radius: .65rem;
+    transition: background-color .15s ease;
+
+    &:hover {
+        background-color: rgba($zxs-accent, .035);
+    }
+}
+
+.o_base_settings .settings_tab .tab {
+    border-radius: .55rem;
+    margin: 1px .4rem;
+    transition: background-color .12s ease;
+
+    &:hover {
+        background-color: rgba($zxs-accent, .07);
+    }
+
+    &.selected {
+        background-color: rgba($zxs-accent, .12);
+        color: $o-action;
+        box-shadow: none;
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Calendar / pivot / graph touches
+// -----------------------------------------------------------------------------
+.o_pivot table {
+    thead th, tbody th {
+        background-color: $o-gray-100;
+    }
+
+    .o_pivot_cell_value:hover {
+        background-color: rgba($zxs-accent, .06);
+    }
+}
+
+.o_calendar_renderer .fc-event, .o_calendar_renderer .o_event {
+    border-radius: .4rem;
+}

@@ -47,7 +47,7 @@ class StockPicking(models.Model):
         products = self.move_ids.product_id
         if not products:
             return self.env['quality.check']
-        points = self.env['quality.point']._get_matching_points(
+        points = self.env['quality.point'].sudo()._get_matching_points(
             company=self.company_id,
             products=products,
             picking_type=self.picking_type_id,
@@ -56,7 +56,7 @@ class StockPicking(models.Model):
             'picking_id': self.id,
             'company_id': self.company_id.id,
         }
-        return self.env['quality.check']._create_checks_from_points(
+        return self.env['quality.check'].sudo()._create_checks_from_points(
             points, common_vals, products=products)
 
     def _pre_action_done_hook(self):

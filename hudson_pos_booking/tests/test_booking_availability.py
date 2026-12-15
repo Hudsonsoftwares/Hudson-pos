@@ -62,7 +62,6 @@ class TestBookingAvailability(TransactionCase):
             'module_pos_restaurant': True,
             'use_booking': True,
             'booking_appointment_type_id': cls.appt_type.id,
-            'booking_no_show_grace_minutes': 15,
         })
 
         # Pos config company & user tz to UTC
@@ -714,3 +713,247 @@ class TestBookingAvailability(TransactionCase):
             self.assertNotIn('releaseBookingTable(', src)
             self.assertNotIn('releaseModalTable(', src)
             self.assertNotIn('releaseTable(', src)
+
+    # ------------------------------------------------------------------
+    # Regression tests for M1-M7 & L1-L8
+    # ------------------------------------------------------------------
+    def test_m1_phone_matching_short_and_ambiguous(self):
+        """M1: Short phone numbers (+91) and ambiguous multi-matches never attach the wrong customer."""
+        p_short = self.env['res.partner'].create({'name': 'Short Phone', 'phone': '+91'})
+        p_in = self.env['res.partner'].create({'name': 'India Guest', 'phone': '+91 9876543210'})
+        p_us = self.env['res.partner'].create({'name': 'US Guest', 'phone': '+1 9876543210'})
+        p_unique = self.env['res.partner'].create({'name': 'Unique Guest', 'phone': '+91 9123456789'})
+        future = fields.Datetime.to_string(fields.Datetime.now() + timedelta(days=3))
+
+        # 1. Very short phone '+91' must not match p_short or anyone else
+        res_short = self.env['pos.config'].pos_create_booking(self.pos_config.id, {
+            'customer_name': 'Short Walkin',
+            'customer_phone': '+91',
+            'party_size': 2,
+            'start_datetime': future,
+            'duration': 1.5,
+        })
+        b_short = self.env['appointment.booking'].browse(res_short['appointment.booking'][0]['id'])
+        self.assertNotEqual(b_short.partner_id, p_short)
+        self.assertNotEqual(b_short.partner_id, p_in)
+
+        # 2. Ambiguous tail match (both p_in and p_us end in 9876543210) must not attach either
+        res_amb = self.env['pos.config'].pos_create_booking(self.pos_config.id, {
+            'customer_name': 'Ambiguous Walkin',
+            'customer_phone': '9876543210',
+            'party_size': 2,
+            'start_datetime': future,
+            'duration': 1.5,
+        })
+        b_amb = self.env['appointment.booking'].browse(res_amb['appointment.booking'][0]['id'])
+        self.assertNotIn(b_amb.partner_id, (p_in, p_us))
+
+        # 3. Unique formatted match attaches p_unique
+        res_uniq = self.env['pos.config'].pos_create_booking(self.pos_config.id, {
+            'customer_name': 'Unique Walkin',
+            'customer_phone': '9123456789',
+            'party_size': 2,
+            'start_datetime': future,
+            'duration': 1.5,
+        })
+        b_uniq = self.env['appointment.booking'].browse(res_uniq['appointment.booking'][0]['id'])
+        self.assertEqual(b_uniq.partner_id, p_unique)
+
+    def test_m2_move_to_unsupported_or_other_pos_table_fails_cleanly(self):
+        """M2: Moving a booking to an unsupported or other-POS table raises UserError and leaves state/table unchanged."""
+        future = fields.Datetime.to_string(fields.Datetime.now() + timedelta(days=4))
+        res = self.env['pos.config'].pos_create_booking(self.pos_config.id, {
+            'customer_name': 'Move Test',
+            'customer_phone': '+15550001122',
+            'party_size': 2,
+            'table_id': self.table_1.id,
+            'start_datetime': future,
+            'duration': 1.5,
+        })
+        booking = self.env['appointment.booking'].browse(res['appointment.booking'][0]['id'])
+
+        unsupported_table = self.env['restaurant.table'].create({
+            'table_number': 99,
+            'floor_id': self.floor.id,
+            'seats': 4,
+            'allow_website_booking': False,
+        })
+        with self.assertRaises(UserError):
+            self.env['pos.config'].pos_update_booking(self.pos_config.id, booking.id, {
+                'table_id': unsupported_table.id,
+                'state': 'checked_in',
+            })
+        self.assertEqual(booking.table_ids, self.table_1)
+        self.assertEqual(booking.state, 'confirmed', "State must not mutate when table move fails")
+
+        other_floor = self.env['restaurant.floor'].create({'name': 'Other Floor'})
+        other_table = self.env['restaurant.table'].create({
+            'table_number': 88,
+            'floor_id': other_floor.id,
+            'seats': 4,
+            'allow_website_booking': True,
+        })
+        with self.assertRaises(UserError):
+            self.env['pos.config'].pos_update_booking(self.pos_config.id, booking.id, {
+                'table_id': other_table.id,
+            })
+        self.assertEqual(booking.table_ids, self.table_1)
+
+    def test_m4_m5_m6_m7_l1_l2_l3_l6_validations_and_merged_chains(self):
+        """M4/M5/M6/M7/L1/L2/L3/L6: idempotency, TZ stability, invalid values, cross-company, 3-level merge, DST/midnight."""
+        future_str = fields.Datetime.to_string(fields.Datetime.now() + timedelta(days=5)).replace('T', ' ')[:19]
+
+        # M4: Idempotent client_request_id avoids duplicate bookings on double save
+        r1 = self.env['pos.config'].pos_create_booking(self.pos_config.id, {
+            'customer_name': 'Double Save',
+            'customer_phone': '+15551112233',
+            'party_size': 2,
+            'start_datetime': future_str,
+            'duration': 1.5,
+            'client_request_id': 'req-dup-1',
+        })
+        r2 = self.env['pos.config'].pos_create_booking(self.pos_config.id, {
+            'customer_name': 'Double Save',
+            'customer_phone': '+15551112233',
+            'party_size': 2,
+            'start_datetime': future_str,
+            'duration': 1.5,
+            'client_request_id': 'req-dup-1',
+        })
+        self.assertEqual(r1['appointment.booking'][0]['id'], r2['appointment.booking'][0]['id'])
+
+        # M5: Repeated saves in Asia/Kolkata preserve start/end times with zero shift
+        b_id = r1['appointment.booking'][0]['id']
+        booking = self.env['appointment.booking'].browse(b_id)
+        self.env['pos.config'].pos_update_booking(self.pos_config.id, b_id, {
+            'start_datetime': '2026-12-20 19:00:00',
+            'duration': 2.0,
+            'client_tz': 'Asia/Kolkata',
+        })
+        first_start = booking.start_datetime
+        self.env['pos.config'].pos_update_booking(self.pos_config.id, b_id, {
+            'start_datetime': '2026-12-20 19:00:00',
+            'duration': 2.0,
+            'client_tz': 'Asia/Kolkata',
+        })
+        self.assertEqual(booking.start_datetime, first_start)
+
+        # M6 & L2: Invalid party_size, duration, datetime, and non-numeric IDs raise UserError (not traceback/clamping)
+        for bad_vals in [
+            {'party_size': 0, 'start_datetime': future_str, 'duration': 1.5},
+            {'party_size': 2, 'start_datetime': future_str, 'duration': 0},
+            {'party_size': 2, 'start_datetime': future_str, 'duration': -1},
+            {'party_size': 2, 'start_datetime': 'not-a-date', 'duration': 1.5},
+        ]:
+            with self.assertRaises(UserError):
+                self.env['pos.config'].pos_create_booking(self.pos_config.id, bad_vals)
+        with self.assertRaises(UserError):
+            self.env['pos.config'].pos_get_booking_availability('invalid-id', '2026-12-20', 'UTC')
+
+        # M7 & L3: Cross-company booking cannot be updated or released from another company's POS
+        other_comp = self.env['res.company'].create({'name': 'Other Resort Co'})
+        booking.sudo().write({'company_id': other_comp.id})
+        with self.assertRaises(UserError):
+            self.env['pos.config'].pos_update_booking(self.pos_config.id, b_id, {'party_size': 3})
+        with self.assertRaises(UserError):
+            self.env['pos.config'].pos_release_table(self.pos_config.id, self.table_1.id, b_id)
+
+        # L1: Merged table chain deeper than 2 levels (t3 -> t2 -> table_1)
+        t3 = self.env['restaurant.table'].create({
+            'table_number': 3, 'floor_id': self.floor.id, 'seats': 4, 'allow_website_booking': True,
+        })
+        t4 = self.env['restaurant.table'].create({
+            'table_number': 4, 'floor_id': self.floor.id, 'seats': 4, 'allow_website_booking': True,
+        })
+        self.table_2.parent_id = self.table_1
+        t3.parent_id = self.table_2
+        t4.parent_id = t3
+        chain = self.table_1.get_merged_and_linked_tables()
+        self.assertEqual(chain, self.table_1 | self.table_2 | t3 | t4)
+
+        # L6/L7: DST transition day availability in America/New_York does not crash or shift 24h window
+        avail = self.env['pos.config'].pos_get_booking_availability(self.pos_config.id, '2026-03-08', 'America/New_York')
+        self.assertIn('0', avail)
+
+    def test_closing_day_supports_appointments_resources_and_users(self):
+        """pos_create_closing_day supports Closing Type: appointments, resources, and users."""
+        c_app = self.env['pos.config'].pos_create_closing_day(self.pos_config.id, {
+            'closing_type': 'appointments',
+            'appointment_type_id': self.appt_type.id,
+            'name': 'Staff Training',
+            'start': '2026-12-25 00:00:00',
+            'end': '2026-12-25 23:59:00',
+            'confirm': True,
+        })
+        self.assertTrue(c_app['saved'])
+        rec_app = self.env['appointment.closing.day'].browse(c_app['closing_ids'])
+        self.assertEqual(rec_app.closing_type, 'appointments')
+
+        c_res = self.env['pos.config'].pos_create_closing_day(self.pos_config.id, {
+            'closing_type': 'resources',
+            'name': 'Table Maintenance',
+            'table_ids': [self.table_1.id],
+            'start': '2026-12-26 00:00:00',
+            'end': '2026-12-26 23:59:00',
+            'confirm': True,
+        })
+        self.assertTrue(c_res['saved'])
+        rec_res = self.env['appointment.closing.day'].browse(c_res['closing_ids'])
+        self.assertEqual(rec_res.closing_type, 'resources')
+        self.assertEqual(rec_res.resource_id, self.res_table_1)
+
+        c_usr = self.env['pos.config'].pos_create_closing_day(self.pos_config.id, {
+            'closing_type': 'users',
+            'name': 'Host Leave',
+            'user_id': self.env.user.id,
+            'start': '2026-12-27 00:00:00',
+            'end': '2026-12-27 23:59:00',
+            'confirm': True,
+        })
+        self.assertTrue(c_usr['saved'])
+        rec_usr = self.env['appointment.closing.day'].browse(c_usr['closing_ids'])
+        self.assertEqual(rec_usr.closing_type, 'users')
+        self.assertEqual(rec_usr.user_id, self.env.user)
+
+    def test_closing_day_availability_and_pos_booking_save(self):
+        """A Closing Day makes pos_get_booking_availability return closed/empty spans
+        so the POS modal shows the warning banner, while pos_create_booking and
+        pos_update_booking still succeed without raising a server ValidationError."""
+        closed_date = '2026-12-28'
+        res = self.env['pos.config'].pos_create_closing_day(self.pos_config.id, {
+            'closing_type': 'appointments',
+            'name': 'Year End Holiday',
+            'start': f'{closed_date} 00:00:00',
+            'end': f'{closed_date} 23:59:00',
+            'confirm': True,
+        })
+        self.assertTrue(res['saved'])
+
+        avail = self.env['pos.config'].pos_get_booking_availability(
+            self.pos_config.id, closed_date, 'UTC'
+        )
+        self.assertEqual(avail.get(str(self.table_1.id)), [])
+
+        created = self.env['pos.config'].pos_create_booking(self.pos_config.id, {
+            'customer_name': 'Holiday Guest',
+            'customer_phone': '9988776655',
+            'party_size': 2,
+            'table_id': self.table_1.id,
+            'start_datetime': f'{closed_date} 12:00:00',
+            'duration': 2.0,
+            'client_tz': 'UTC',
+        })
+        booking_data = created['appointment.booking'][0]
+        self.assertEqual(booking_data['customer_name'], 'Holiday Guest')
+
+        updated = self.env['pos.config'].pos_update_booking(
+            self.pos_config.id,
+            booking_data['id'],
+            {
+                'start_datetime': f'{closed_date} 14:00:00',
+                'duration': 1.5,
+                'client_tz': 'UTC',
+            },
+        )
+        self.assertEqual(updated['appointment.booking'][0]['id'], booking_data['id'])
+

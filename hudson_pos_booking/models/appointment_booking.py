@@ -6,6 +6,9 @@ import pytz
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError
 
+# Minutes after a booking ends before the no-show cron marks it as No-Show.
+NO_SHOW_GRACE_MINUTES = 15
+
 class AppointmentBooking(models.Model):
     _name = 'appointment.booking'
     _inherit = ['appointment.booking', 'pos.load.mixin']
@@ -13,6 +16,11 @@ class AppointmentBooking(models.Model):
     state = fields.Selection(
         selection_add=[('checked_out', 'Completed')],
         ondelete={'checked_out': 'set default'}
+    )
+    pos_client_request_id = fields.Char(
+        string="POS Client Request ID",
+        copy=False,
+        index='btree_not_null',
     )
 
     def action_check_out(self):
@@ -56,6 +64,10 @@ class AppointmentBooking(models.Model):
         check_company=True,
         help="POS outlet where this booking was created or served."
     )
+    # 'Responsible' of the POS booking search (Group By Responsible / My Bookings):
+    # the staff member of the booking, otherwise the user who created it.
+    pos_responsible_id = fields.Integer('POS Responsible', compute='_compute_pos_responsible')
+    pos_responsible_name = fields.Char('POS Responsible Name', compute='_compute_pos_responsible')
     pos_order_ids = fields.One2many(
         'pos.order',
         'booking_id',
@@ -94,6 +106,13 @@ class AppointmentBooking(models.Model):
         store=True,
         readonly=False,
     )
+
+    @api.depends('staff_user_id', 'create_uid')
+    def _compute_pos_responsible(self):
+        for booking in self:
+            user = booking.staff_user_id or booking.create_uid
+            booking.pos_responsible_id = user.id or 0
+            booking.pos_responsible_name = user.name or ''
 
     @api.depends('partner_id', 'partner_id.name', 'partner_id.phone', 'partner_id.email')
     def _compute_guest_contact_info(self):
@@ -361,7 +380,8 @@ class AppointmentBooking(models.Model):
             if all_blocked_resources:
                 # Row lock resources in deterministic sorted order to prevent race conditions and deadlocks
                 self.env.cr.execute(
-                    "SELECT id FROM appointment_resource WHERE id IN %s ORDER BY id FOR UPDATE",
+                    "UPDATE appointment_resource SET write_date = write_date WHERE id IN "
+                    "(SELECT id FROM appointment_resource WHERE id IN %s ORDER BY id FOR UPDATE)",
                     [tuple(sorted(all_blocked_resources.ids))]
                 )
 
@@ -457,6 +477,8 @@ class AppointmentBooking(models.Model):
             'food_order_details',
             'pos_order_ids',
             'sale_order_id',
+            'pos_responsible_id',
+            'pos_responsible_name',
         ]
         optional_fields = [
             'event_category',
@@ -531,6 +553,8 @@ class AppointmentBooking(models.Model):
             'table_ids': self.table_ids.ids,
             'table_names': ', '.join(self.table_ids.mapped('display_name')),
             'pos_config_id': self.pos_config_id.id if self.pos_config_id else False,
+            'pos_responsible_id': self.pos_responsible_id,
+            'pos_responsible_name': self.pos_responsible_name,
             'guest_details': self.guest_details or '',
             'notes': self.guest_details or '',
             'write_date': fields.Datetime.to_string(self.write_date) if self.write_date else False,
@@ -601,16 +625,14 @@ class AppointmentBooking(models.Model):
     def _cron_mark_no_show(self):
         """
         Scheduled action: Automatically mark confirmed bookings as no-show
-        if past end_datetime + grace period.
+        if past end_datetime + a fixed grace period (NO_SHOW_GRACE_MINUTES).
         Never marks checked-in or cancelled bookings.
         """
         now = fields.Datetime.now()
         configs = self.env['pos.config'].search([('use_booking', '=', True)])
-        default_grace = 15
+        cutoff = now - timedelta(minutes=NO_SHOW_GRACE_MINUTES)
 
         for config in configs:
-            grace = config.booking_no_show_grace_minutes or default_grace
-            cutoff = now - timedelta(minutes=grace)
             resources = config._get_table_appointment_resources()
             if not resources:
                 continue
@@ -624,6 +646,13 @@ class AppointmentBooking(models.Model):
             for booking in overdue_bookings:
                 booking.action_no_show()
                 config.notify_booking_update(booking, action="NO_SHOW")
+
+    def _check_availability(self):
+        """Allow POS Create/Edit Booking modal to save on closing days or outside
+        opening hours when skip_closing_day_check is set in context."""
+        if self.env.context.get('skip_closing_day_check'):
+            return
+        return super()._check_availability()
 
 
 class AppointmentBookingPreorderLine(models.Model):

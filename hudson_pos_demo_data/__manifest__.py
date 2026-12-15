@@ -3,7 +3,7 @@
 
 {
     'name': 'POS Demo Data (Restaurant, Cafe, Loyalty & Inventory)',
-    'version': '20.0.1.0.41',
+    'version': '20.0.1.0.42',
     'category': 'Sales/Point of Sale',
     'author': 'Hudson',
     'summary': 'Declarative XML & Python Demo Data for POS (Restaurant, Cafe, Loyalty & Inventory), auto-installed and loaded per app as apps get installed',
@@ -98,12 +98,14 @@
         - Appraisals (when installed): review cycles in every state with goals, ratings and manager/employee feedback
         - Appointments (when installed): party halls, banquet hall, garden lawn, kids' party room, private dining &
           tasting room as bookable resources, a Party Hall booking type and venue bookings in every status
+        - Staff logins for training videos: waiter, chef, host, cashier and manager users with role-based access,
+          linked to the demo employees (password: system parameter hudson_pos_demo_data.staff_password, default RestoDemo@2026)
         - Automatically loads demo data for the installed apps, and for every app installed afterwards; cleans up on uninstall.
     """,
     # Only `base`: every other app is optional. Demo data of each app is loaded when that app is
     # installed (now or later) by models/demo_autoloader.py.
     'depends': ['base'],
-    'auto_install': True,
+    'auto_install': False,
     'data': ['data/ir_cron.xml'],
     'assets': {
         'point_of_sale._assets_pos': [
