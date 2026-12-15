@@ -1,4 +1,5 @@
-import { Component, proxy, onMounted, onPatched, onWillUnmount, t, useProps } from "@odoo/owl";
+import { Component, proxy, onMounted, onPatched, onWillUnmount, signal, t, useProps } from "@odoo/owl";
+import { useDateTimePicker } from "@web/core/datetime/datetime_picker_hook";
 import { registry } from "@web/core/registry";
 import { usePos } from "@point_of_sale/app/hooks/pos_hook";
 import { _t } from "@web/core/l10n/translation";
@@ -196,9 +197,59 @@ export class BookingGraph extends Component {
     chart = useChart(() => this.props.config);
 }
 
+// Start -> End of the booking dialog: Odoo's own date range picker (calendar with
+// week numbers, start / end times and Apply), like the "Create Booking" form of
+// Odoo's POS. The start is an input, the end is shown next to it ("3:00 pm").
+export class BookingDateRangeInput extends Component {
+    static template = "hudson_pos_booking.BookingDateRangeInput";
+    props = useProps({
+        start: t.any(),
+        end: t.any(),
+        onApply: t.function(),
+    });
+    startRef = signal.ref();
+
+    setup() {
+        const component = this;
+        this.picker = useDateTimePicker({
+            inputRefs: [this.startRef],
+            get pickerProps() {
+                return {
+                    type: "datetime",
+                    range: true,
+                    value: [component.props.start, component.props.end],
+                };
+            },
+            onApply: (value) => {
+                const [start, end] = Array.isArray(value) ? value : [value, null];
+                this.props.onApply(start, end);
+            },
+        });
+    }
+
+    get endLabel() {
+        const { start, end } = this.props;
+        if (!end) {
+            return "";
+        }
+        const time = end.toFormat("h:mm a").toLowerCase();
+        if (start && start.hasSame(end, "day")) {
+            return time; // "3:00 pm"
+        }
+        if (start && start.hasSame(end, "year")) {
+            return `${end.toFormat("d MMM")}, ${time}`; // "18 Dec, 3:00 pm"
+        }
+        return `${end.toFormat("d MMM yyyy")}, ${time}`;
+    }
+
+    openEnd() {
+        this.picker.open(1);
+    }
+}
+
 export class BookingScreen extends Component {
     static template = "hudson_pos_booking.BookingScreen";
-    static components = { BookingGraph };
+    static components = { BookingGraph, BookingDateRangeInput };
     // Like Odoo's Orders (TicketScreen) and Tables (FloorScreen) screens, the booking
     // screen is not "where an order is": never save it as the order's screen, or the
     // navbar Register button would navigate straight back here.
@@ -1987,6 +2038,34 @@ export class BookingScreen extends Component {
         return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
     }
 
+    /** Start of the booking in the dialog, as a luxon DateTime (local time). */
+    get modalStartDateTime() {
+        const { date_str, start_time } = this.state.newBooking;
+        if (!date_str) return false;
+        const dt = luxon.DateTime.fromFormat(`${date_str} ${start_time || "00:00"}`, "yyyy-MM-dd HH:mm");
+        return dt.isValid ? dt : false;
+    }
+
+    /** End of the booking in the dialog (start + duration), as a luxon DateTime. */
+    get modalEndDateTime() {
+        const start = this.modalStartDateTime;
+        if (!start) return false;
+        return start.plus({ minutes: Math.round(parseFloat(this.state.newBooking.duration_hours || 2.0) * 60) });
+    }
+
+    /** Start -> End chosen in the date range picker of the booking dialog. */
+    onModalRangeApply(start, end) {
+        if (!start) return;
+        const startMin = start.startOf("minute");
+        // The end can be any later date and time (several days included), like Odoo.
+        const minutes = end ? Math.round(end.startOf("minute").diff(startMin, "minutes").minutes) : 0;
+        this.state.newBooking.date_str = startMin.toFormat("yyyy-MM-dd");
+        this.state.newBooking.start_time = startMin.toFormat("HH:mm");
+        if (minutes > 0) {
+            this.state.newBooking.duration_hours = String(minutes / 60);
+        }
+    }
+
     /** Start date-time field of the booking dialog ("yyyy-MM-ddTHH:mm"). */
     onModalStartChange(ev) {
         const [date, time] = (ev.target.value || "").split("T");
@@ -3303,6 +3382,32 @@ export class BookingScreen extends Component {
     removeClosingTable(id) {
         this.state.closing.tableIds = this.state.closing.tableIds.filter((t) => t !== id);
         this.state.closing.warnings = [];
+    }
+
+    /** Closing period start / end ("yyyy-MM-ddTHH:mm") as luxon DateTimes for the range picker. */
+    _closingDateTime(key) {
+        const value = this.state.closing?.[key];
+        if (!value) return false;
+        const dt = luxon.DateTime.fromFormat(value, "yyyy-MM-dd'T'HH:mm");
+        return dt.isValid ? dt : false;
+    }
+
+    get closingStartDateTime() {
+        return this._closingDateTime("start");
+    }
+
+    get closingEndDateTime() {
+        return this._closingDateTime("end");
+    }
+
+    /** Period chosen in the date range picker of the Add Closing Day dialog. */
+    onClosingRangeApply(start, end) {
+        if (start) {
+            this.setClosingValue("start", start.toFormat("yyyy-MM-dd'T'HH:mm"));
+        }
+        if (end) {
+            this.setClosingValue("end", end.toFormat("yyyy-MM-dd'T'HH:mm"));
+        }
     }
 
     setClosingValue(key, value) {

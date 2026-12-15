@@ -6,6 +6,22 @@
         </div>
     </t>
 
+    <!-- Start -> End of the booking dialog (Odoo's date range picker) -->
+    <t t-name="hudson_pos_booking.BookingDateRangeInput">
+        <div class="o_bk_daterange d-flex align-items-center flex-grow-1 gap-2 flex-wrap">
+            <input type="text"
+                   t-ref="this.startRef"
+                   class="o_bk_input o_bk_input_auto o_datetime_input cursor-pointer user-select-none"
+                   style="field-sizing: content;"
+                   autocomplete="off"
+                   inputmode="none"/>
+            <i class="oi text-muted mx-1" data-icon="arrow_forward"/>
+            <button type="button" class="o_bk_input o_bk_input_auto o_bk_daterange_end text-start bg-transparent cursor-pointer"
+                    title="Change the end date and time"
+                    t-on-click="() => this.openEnd()" t-out="this.endLabel"/>
+        </div>
+    </t>
+
     <!-- Layers of one gantt row: hour slots, closed hours (grey), occupied time (brown),
          drag selection, booking cards, and the ghost of a card being moved. -->
     <t t-name="hudson_pos_booking.GanttTrackLayers">
@@ -851,15 +867,10 @@
                             <!-- Start -> End -->
                             <div class="o_bk_row">
                                 <i class="oi o_bk_icon" data-icon="schedule"/>
-                                <div class="d-flex align-items-center flex-grow-1 gap-2 flex-wrap">
-                                    <input type="datetime-local" class="o_bk_input o_bk_input_auto"
-                                           t-att-value="this.state.newBooking.date_str + 'T' + (this.state.newBooking.start_time || '00:00')"
-                                           t-on-change="(ev) => this.onModalStartChange(ev)"/>
-                                    <i class="oi text-muted mx-2" data-icon="arrow_forward"/>
-                                    <input type="time" class="o_bk_input o_bk_input_auto"
-                                           t-att-value="this.modalEndTime"
-                                           t-on-change="(ev) => this.onModalEndTimeChange(ev)"/>
-                                </div>
+                                <BookingDateRangeInput
+                                    start="this.modalStartDateTime"
+                                    end="this.modalEndDateTime"
+                                    onApply="(start, end) => this.onModalRangeApply(start, end)"/>
                             </div>
 
                             <!-- Seats -->
@@ -1156,15 +1167,10 @@
                                        t-on-input="(ev) => this.setClosingValue('name', ev.target.value)"/>
 
                                 <label class="o_bk_closing_label">Period</label>
-                                <div class="d-flex align-items-center flex-wrap gap-2">
-                                    <input type="datetime-local" class="o_bk_input o_bk_input_auto" aria-label="Start"
-                                           t-att-value="closing.start"
-                                           t-on-change="(ev) => this.setClosingValue('start', ev.target.value)"/>
-                                    <i class="oi text-muted mx-1" data-icon="arrow_forward"/>
-                                    <input type="datetime-local" class="o_bk_input o_bk_input_auto" aria-label="End"
-                                           t-att-value="closing.end"
-                                           t-on-change="(ev) => this.setClosingValue('end', ev.target.value)"/>
-                                </div>
+                                <BookingDateRangeInput
+                                    start="this.closingStartDateTime"
+                                    end="this.closingEndDateTime"
+                                    onApply="(start, end) => this.onClosingRangeApply(start, end)"/>
                             </div>
                             <div t-if="this.closingRangeError" class="text-danger mt-3" role="alert" t-out="this.closingRangeError"/>
                             <div t-if="closing.warnings.length" class="alert alert-warning mt-3 mb-0" role="alert">
