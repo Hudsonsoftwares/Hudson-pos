@@ -1385,6 +1385,36 @@ $o-gantt-resource-width: 280px;
         line-height: 1.2;
     }
 }
+// Multi-day scales (Week / Month / Quarter / Year / custom range): a top row of
+// week / month / year labels over one column per day or month.
+.pos-gantt-group-row {
+    position: relative;
+    height: 2.4rem;
+    padding: 0;
+    .pos-gantt-group-label {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        display: flex;
+        align-items: center;
+        padding: 0 12px;
+        border-right: 1px solid $o-gantt-border;
+        white-space: nowrap;
+        overflow: hidden;
+    }
+}
+.pos-gantt-hour-cell.pos-gantt-day-cell {
+    padding: 6px 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.pos-gantt-slot.pos-gantt-cell-slot {
+    cursor: pointer;
+    &.o_gantt_today {
+        background-color: rgba(252, 243, 221, 0.6);
+    }
+}
 .pos-gantt-total-row {
     height: 60px;
     background-color: #ffffff;

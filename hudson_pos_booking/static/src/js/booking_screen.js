@@ -1,4 +1,4 @@
-import { Component, proxy, onMounted, onWillUnmount, t, useProps } from "@odoo/owl";
+import { Component, proxy, onMounted, onPatched, onWillUnmount, t, useProps } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { usePos } from "@point_of_sale/app/hooks/pos_hook";
 import { _t } from "@web/core/l10n/translation";
@@ -340,7 +340,11 @@ export class BookingScreen extends Component {
                 }
             };
             window.addEventListener("click", this._clickOutsideHandler);
+            this._scrollGanttToToday();
         });
+
+        // When the gantt range or scale changes, bring today (or the range start) into view.
+        onPatched(() => this._scrollGanttToToday());
 
         onWillUnmount(() => {
             if (this._activeDragCleanup) {
@@ -353,6 +357,33 @@ export class BookingScreen extends Component {
             }
             if (this._timer) clearInterval(this._timer);
         });
+    }
+
+    _scrollGanttToToday() {
+        if (this.state.viewMode !== "gantt") {
+            this._ganttScrollKey = null;
+            return;
+        }
+        const range = this.ganttRange;
+        if (range.cell === "hour") {
+            // Day view keeps its existing scroll behaviour.
+            this._ganttScrollKey = null;
+            return;
+        }
+        const key = `${range.startMs}|${range.endMs}|${range.cell}`;
+        if (key === this._ganttScrollKey) return;
+        const scroller = document.querySelector(".pos-booking-screen .pos-gantt-scrollable");
+        if (!scroller) return;
+        this._ganttScrollKey = key;
+        const today = scroller.querySelector(".pos-gantt-hours-row .o_gantt_today");
+        if (!today) {
+            scroller.scrollLeft = 0;
+            return;
+        }
+        const resource = scroller.querySelector(".pos-gantt-resource-header");
+        const offset = today.getBoundingClientRect().left - scroller.getBoundingClientRect().left;
+        // Keep a few columns before today visible, as Odoo does.
+        scroller.scrollLeft += offset - (resource?.offsetWidth || 0) - 2 * today.offsetWidth;
     }
 
     _getCurrentHourFraction() {
@@ -369,10 +400,84 @@ export class BookingScreen extends Component {
     }
 
     // ==========================================
-    // Gantt layout (same as Odoo's gantt: empty hours folded into narrow grey
-    // columns, current hour highlighted, closed hours greyed, status colours)
+    // Gantt layout (same as Odoo's gantt). The time axis follows the period:
+    //  - Day: hour columns, empty hours folded into narrow grey columns,
+    //    current hour highlighted, closed hours greyed;
+    //  - Week / Month / Quarter: one column per day (top row: week, month(s));
+    //  - Year: one column per month;
+    //  - Custom range: hours for one day, days up to ~4 months, months beyond.
+    // Positions on the axis are "fractions": hours since the start of the range
+    // (wall-clock hours 0..24 in the Day scale).
     // ==========================================
+
+    /** Range shown by the gantt for the selected period, and the unit of its columns. */
+    get ganttRange() {
+        const p = this.state.calendarPeriod;
+        const cur = this.state.currentDate;
+        let start = cur.startOf("day");
+        let end = start.plus({ days: 1 });
+        if (p === "week" || p === "month" || p === "quarter" || p === "year") {
+            start = cur.startOf(p);
+            end = start.plus({ [`${p}s`]: 1 });
+        } else if (p === "custom") {
+            const s = luxon.DateTime.fromISO(this.state.customStartDate || "");
+            const e = luxon.DateTime.fromISO(this.state.customEndDate || "");
+            if (s.isValid && e.isValid && e >= s) {
+                start = s.startOf("day");
+                end = e.startOf("day").plus({ days: 1 });
+            }
+        }
+        const days = Math.round(end.diff(start, "days").days);
+        let cell = "hour";
+        if (p === "year" || (p === "custom" && days > 124)) {
+            cell = "month";
+        } else if (days > 1) {
+            cell = "day";
+        }
+        const startMs = start.toMillis();
+        const endMs = end.toMillis();
+        return {
+            period: p,
+            start,
+            end,
+            startMs,
+            endMs,
+            days,
+            cell,
+            totalHours: cell === "hour" ? 24 : (endMs - startMs) / 3600000,
+        };
+    }
+
+    /**
+     * Day drawn by the hour scale: the selected date for the Day period (unchanged),
+     * or the day of a one-day custom range.
+     */
+    get ganttDayDate() {
+        return this.state.calendarPeriod === "custom" ? this.ganttRange.start : this.state.currentDate;
+    }
+
+    get _ganttViewingToday() {
+        return this.ganttDayDate.hasSame(luxon.DateTime.now(), "day");
+    }
+
+    /** True when the gantt shows hour columns (a single day). */
+    get ganttIsHourScale() {
+        return this.ganttRange.cell === "hour";
+    }
+
+    /** Minimum px of one column (one weight unit) for the current scale. */
+    _ganttCellPx(range) {
+        if (range.cell === "hour") return this.slotWidth;
+        if (range.cell === "month") return 120;
+        return range.period === "week" ? 160 : 60;
+    }
+
     get ganttColumns() {
+        const range = this.ganttRange;
+        return range.cell === "hour" ? this._ganttHourColumns() : this._ganttCellColumns(range);
+    }
+
+    _ganttHourColumns() {
         const visible = new Set(this.state.expandedGanttHours);
         for (const b of this.ganttBookings) {
             const span = this._ganttSpan(b);
@@ -380,15 +485,25 @@ export class BookingScreen extends Component {
                 visible.add(h);
             }
         }
-        if (this.isViewingToday) {
+        if (this._ganttViewingToday) {
             visible.add(Math.floor(this.state.currentTimeHourFraction));
         }
         const showAll = visible.size === 0;
-        const currentHour = this.isViewingToday ? Math.floor(this.state.currentTimeHourFraction) : -1;
+        const currentHour = this._ganttViewingToday ? Math.floor(this.state.currentTimeHourFraction) : -1;
         const columns = [];
         for (const h of this.hours) {
             if (showAll || visible.has(h.hour)) {
-                columns.push({ type: "hour", key: `h${h.hour}`, hour: h.hour, label: h.label, isCurrent: h.hour === currentHour });
+                columns.push({
+                    type: "hour",
+                    key: `h${h.hour}`,
+                    hour: h.hour,
+                    from: h.hour,
+                    to: h.hour + 1,
+                    weight: 1,
+                    label: h.label,
+                    title: h.label,
+                    isCurrent: h.hour === currentHour,
+                });
             } else {
                 const last = columns[columns.length - 1];
                 if (last && last.type === "fold") {
@@ -401,44 +516,128 @@ export class BookingScreen extends Component {
         return columns;
     }
 
-    get ganttLayout() {
-        const columns = this.ganttColumns;
-        const hourCount = columns.filter(c => c.type === "hour").length || 1;
-        const foldPx = columns.filter(c => c.type === "fold").length * this.foldWidth;
-        // Offset of each hour boundary 0..24: [hours of visible columns before it, px of folds before it]
-        const offsets = new Array(25);
-        let hoursBefore = 0;
-        let pxBefore = 0;
-        for (const col of columns) {
-            if (col.type === "hour") {
-                offsets[col.hour] = [hoursBefore, pxBefore];
-                hoursBefore += 1;
+    /** Day or month columns covering the range (multi-day scales). */
+    _ganttCellColumns(range) {
+        const unit = range.cell; // "day" | "month"
+        const now = luxon.DateTime.now();
+        const cellPx = this._ganttCellPx(range);
+        const unitHours = unit === "month" ? 24 * 30 : 24;
+        const columns = [];
+        let d = range.start;
+        while (d < range.end) {
+            const next = luxon.DateTime.min(d.startOf(unit).plus({ [`${unit}s`]: 1 }), range.end);
+            const from = (d.toMillis() - range.startMs) / 3600000;
+            const to = (next.toMillis() - range.startMs) / 3600000;
+            const weight = (to - from) / unitHours;
+            let label;
+            if (unit === "month") {
+                label = d.toFormat("MMMM");
+            } else if (range.period === "week") {
+                label = d.toFormat("cccc d");
             } else {
-                const span = col.to - col.from;
-                for (let h = col.from; h < col.to; h++) {
-                    offsets[h] = [hoursBefore, pxBefore + ((h - col.from) / span) * this.foldWidth];
-                }
-                pxBefore += this.foldWidth;
+                label = d.toFormat("dd");
+            }
+            columns.push({
+                type: "cell",
+                key: `c${d.toMillis()}`,
+                from,
+                to,
+                weight,
+                date: d.toFormat("yyyy-MM-dd"),
+                label,
+                title: unit === "month" ? d.toFormat("MMMM yyyy") : d.toFormat("cccc, MMMM d, yyyy"),
+                isCurrent: d.hasSame(now, unit),
+                style: `flex: ${weight} 1 0px; min-width: ${Math.round(weight * cellPx)}px;`,
+            });
+            d = next;
+        }
+        return columns;
+    }
+
+    /**
+     * Labels of the top header row, each spanning its columns, like Odoo's gantt:
+     * the date (Day), the week (Week), the month(s) (Month, Quarter, custom ranges
+     * in days) or the year(s) (Year, long custom ranges).
+     */
+    get ganttHeaderGroups() {
+        const range = this.ganttRange;
+        const layout = this.ganttLayout;
+        if (range.cell === "hour") {
+            return [{ key: "day", label: range.start.toFormat("EEEE, MMMM d, yyyy"), style: "left: 0; right: 0;" }];
+        }
+        if (range.period === "week") {
+            const last = range.end.minus({ days: 1 });
+            return [{
+                key: "week",
+                label: `${_t("Week")} ${range.start.weekNumber}, ${range.start.toFormat("dd MMM")} - ${last.toFormat("dd MMM yyyy")}`,
+                style: "left: 0; right: 0;",
+            }];
+        }
+        const groupUnit = range.cell === "month" ? "year" : "month";
+        const groups = [];
+        let d = range.start;
+        while (d < range.end) {
+            const next = luxon.DateTime.min(d.startOf(groupUnit).plus({ [`${groupUnit}s`]: 1 }), range.end);
+            const from = (d.toMillis() - range.startMs) / 3600000;
+            const to = (next.toMillis() - range.startMs) / 3600000;
+            groups.push({
+                key: `g${d.toMillis()}`,
+                label: groupUnit === "year" ? d.toFormat("yyyy") : d.toFormat("MMMM yyyy"),
+                style: this._ganttSpanStyle(from, to, layout),
+            });
+            d = next;
+        }
+        return groups;
+    }
+
+    get ganttLayout() {
+        const range = this.ganttRange;
+        const columns = this.ganttColumns;
+        const cellPx = this._ganttCellPx(range);
+        let unitCount = 0;
+        let folds = 0;
+        for (const col of columns) {
+            if (col.type === "fold") {
+                folds += 1;
+            } else {
+                unitCount += col.weight;
             }
         }
-        offsets[24] = [hoursBefore, pxBefore];
-        return { columns, hourCount, foldPx, offsets, minWidth: hourCount * this.slotWidth + foldPx };
+        unitCount = unitCount || 1;
+        const foldPx = folds * this.foldWidth;
+        return {
+            columns,
+            unitCount,
+            foldPx,
+            cell: range.cell,
+            totalHours: range.totalHours,
+            minWidth: Math.round(unitCount * cellPx) + foldPx,
+        };
     }
 
-    /** [visible hours, px] position of a local hour fraction on the gantt. */
+    /** [visible weight units, px of folds] position of a fraction on the gantt. */
     _ganttOffset(fraction, layout) {
-        const f = Math.min(24, Math.max(0, fraction));
-        const h = Math.min(23, Math.floor(f));
-        const [hb, px] = layout.offsets[h];
-        if (f >= 24) return layout.offsets[24];
-        const col = layout.columns.find(c => c.type === "hour" && c.hour === h);
-        if (col) return [hb + (f - h), px];
-        const fold = layout.columns.find(c => c.type === "fold" && c.from <= h && h < c.to);
-        return [hb, px + ((f - h) / (fold.to - fold.from)) * this.foldWidth];
+        const columns = layout.columns;
+        const f = Math.min(layout.totalHours, Math.max(0, fraction));
+        let units = 0;
+        let px = 0;
+        for (let i = 0; i < columns.length; i++) {
+            const col = columns[i];
+            if (f < col.to || i === columns.length - 1) {
+                const ratio = Math.min(1, Math.max(0, (f - col.from) / (col.to - col.from)));
+                return col.type === "fold" ? [units, px + ratio * this.foldWidth] : [units + ratio * col.weight, px];
+            }
+            if (col.type === "fold") {
+                px += this.foldWidth;
+            } else {
+                units += col.weight;
+            }
+        }
+        return [units, px];
     }
 
-    _ganttCss([hours, px], layout) {
-        return `calc((100% - ${layout.foldPx}px) * ${hours / layout.hourCount} + ${px}px)`;
+    _ganttCss([units, px], layout) {
+        return `calc((100% - ${layout.foldPx}px) * ${units / layout.unitCount} + ${px}px)`;
     }
 
     _ganttSpanStyle(fromFraction, toFraction, layout) {
@@ -452,6 +651,34 @@ export class BookingScreen extends Component {
         return `min-width: ${this.ganttLayout.minWidth}px;`;
     }
 
+    /**
+     * Stack the cards of a row in lanes so bookings drawn in the same day cell
+     * (multi-day scales) never hide each other; the row grows with its lanes.
+     */
+    ganttRowLanes(bookings) {
+        const laneOf = {};
+        if (this.ganttIsHourScale || !bookings?.length) {
+            return { count: 1, laneOf, rowStyle: "" };
+        }
+        const laneEnds = [];
+        const spans = bookings
+            .map((b) => ({ id: b.id, ...this._ganttSpan(b) }))
+            .sort((a, b) => a.from - b.from || a.to - b.to);
+        for (const sp of spans) {
+            let lane = laneEnds.findIndex((end) => end <= sp.from + 1e-6);
+            if (lane === -1) {
+                lane = laneEnds.length;
+                laneEnds.push(sp.to);
+            } else {
+                laneEnds[lane] = sp.to;
+            }
+            laneOf[sp.id] = lane;
+        }
+        const count = Math.max(1, laneEnds.length);
+        const height = Math.max(62, 12 + count * 38);
+        return { count, laneOf, rowStyle: count > 1 ? `height: ${height}px;` : "" };
+    }
+
     toggleGanttFold(col) {
         const hours = [];
         for (let h = col.from; h < col.to; h++) {
@@ -461,7 +688,7 @@ export class BookingScreen extends Component {
     }
 
     get ganttAvailability() {
-        return this._availabilityForDate(this.state.currentDate.toFormat("yyyy-MM-dd"));
+        return this._availabilityForDate(this.ganttDayDate.toFormat("yyyy-MM-dd"));
     }
 
     _availabilityForDate(dateStr) {
@@ -496,6 +723,8 @@ export class BookingScreen extends Component {
 
     /** Grey blocks for the closed hours of a gantt row (table id, or 0 for Unassigned). */
     getGanttClosedBlocks(tableId) {
+        // Opening hours are per day: only drawn on the hour scale.
+        if (!this.ganttIsHourScale) return [];
         const availability = this.ganttAvailability;
         if (!availability) return [];
         const open = availability[String(tableId || 0)];
@@ -523,10 +752,22 @@ export class BookingScreen extends Component {
     // (create by selecting a range, reschedule by moving a card), details popover
     // ==========================================
 
-    /** Local start/end (ms) of the day shown in the gantt. */
+    /** Local start/end (ms) of the range shown in the gantt (a day, week, month, ...). */
     get ganttDayBounds() {
-        const start = this.state.currentDate.startOf("day");
-        return { start: start.toMillis(), end: start.plus({ days: 1 }).toMillis() };
+        const range = this.ganttRange;
+        return { start: range.startMs, end: range.endMs };
+    }
+
+    /**
+     * Shift a timestamp by a gantt drag delta. Whole-day deltas (multi-day scales)
+     * keep the wall-clock time across DST changes.
+     */
+    _shiftMillis(ms, deltaHours) {
+        if (!deltaHours) return ms;
+        if (!this.ganttIsHourScale && Number.isInteger(deltaHours / 24)) {
+            return luxon.DateTime.fromMillis(ms).plus({ days: deltaHours / 24 }).toMillis();
+        }
+        return ms + deltaHours * 3600000;
     }
 
     _bookingEndMillis(b) {
@@ -554,8 +795,8 @@ export class BookingScreen extends Component {
 
     /**
      * Bookings drawn on the gantt: every non-cancelled booking that overlaps the
-     * displayed day (also ones that start the evening before), whatever the
-     * Day/Week/Month period, so the timeline never draws another day's bookings.
+     * displayed range (the day, week, month, quarter, year or custom range;
+     * also ones that start before it and end inside it).
      */
     get ganttBookings() {
         const { start, end } = this.ganttDayBounds;
@@ -566,21 +807,43 @@ export class BookingScreen extends Component {
         });
     }
 
+    /** Gantt fraction of a timestamp: wall-clock hour (Day scale) or hours since the range start. */
     _wallHourFraction(ms) {
-        const { start, end } = this.ganttDayBounds;
-        if (ms <= start) return 0;
-        if (ms >= end) return 24;
+        const range = this.ganttRange;
+        if (ms <= range.startMs) return 0;
+        if (ms >= range.endMs) return range.totalHours;
+        if (range.cell !== "hour") {
+            return (ms - range.startMs) / 3600000;
+        }
         const dt = luxon.DateTime.fromMillis(ms);
         return dt.hour + dt.minute / 60 + dt.second / 3600;
     }
 
-    /** Hour fractions [from, to] of a booking on the displayed day, clipped to 0..24. */
+    /**
+     * Fractions [from, to] of a booking on the displayed range, clipped to it.
+     * On multi-day scales the card covers whole cells like Odoo's gantt: half
+     * days (Week) or days (Month, Quarter, Year, custom ranges).
+     */
     _ganttSpan(b, deltaHours = 0, endDeltaHours = deltaHours) {
-        const s = b.startTimestamp + deltaHours * 3600000;
-        const e = this._bookingEndMillis(b) + endDeltaHours * 3600000;
+        let s = this._shiftMillis(b.startTimestamp, deltaHours);
+        let e = this._shiftMillis(this._bookingEndMillis(b), endDeltaHours);
+        const range = this.ganttRange;
+        if (range.cell !== "hour") {
+            const roundHours = range.period === "week" ? 12 : 24;
+            const floor = (ms) => {
+                const dt = luxon.DateTime.fromMillis(ms);
+                const day = dt.startOf("day");
+                return roundHours === 12 && dt.hour >= 12 ? day.set({ hour: 12 }) : day;
+            };
+            const startDt = floor(s);
+            let endDt = floor(Math.max(e - 1, s));
+            endDt = roundHours === 12 && endDt.hour === 0 ? endDt.set({ hour: 12 }) : endDt.startOf("day").plus({ days: 1 });
+            s = startDt.toMillis();
+            e = endDt.toMillis();
+        }
         const from = this._wallHourFraction(s);
         const to = this._wallHourFraction(e);
-        return { from, to: Math.max(to, Math.min(24, from + 0.25)) };
+        return { from, to: Math.max(to, Math.min(range.totalHours, from + 0.25)) };
     }
 
     /** [start delta, end delta] in hours of a gantt drag (move: both equal; resize: one edge). */
@@ -606,6 +869,23 @@ export class BookingScreen extends Component {
             .filter((b) => GANTT_TOTAL_STATES.includes(b.state))
             .map((b) => ({ ...this._ganttSpan(b), guests: Number(b.party_size) || 0 }))
             .filter((sp) => sp.to > sp.from);
+        if (layout.cell !== "hour") {
+            // Multi-day scales: one bar per day / month column, like Odoo's gantt.
+            const perColumn = layout.columns.map((col) => {
+                const hits = spans.filter((sp) => sp.from < col.to && sp.to > col.from);
+                return { col, count: hits.length, guests: hits.reduce((sum, sp) => sum + sp.guests, 0) };
+            }).filter((c) => c.count);
+            const maxCount = Math.max(1, ...perColumn.map((c) => c.count));
+            return perColumn.map(({ col, count, guests }) => ({
+                key: col.key,
+                from: col.from,
+                to: col.to,
+                count,
+                guests,
+                title: `${col.title}: ${count} booking(s), ${guests} guest(s)`,
+                style: `${this._ganttSpanStyle(col.from, col.to, layout)} height: ${Math.round((count / maxCount) * 100)}%;`,
+            }));
+        }
         const points = [...new Set(spans.flatMap((sp) => [sp.from, sp.to]))].sort((a, b) => a - b);
         const segments = [];
         for (let i = 0; i < points.length - 1; i++) {
@@ -652,26 +932,30 @@ export class BookingScreen extends Component {
         return ["confirmed", "checked_in"];
     }
 
-    getBookingStyle(booking) {
+    getBookingStyle(booking, lanes = null) {
         if (!booking.startTimestamp) return "display: none;";
         const span = this._ganttSpan(booking);
-        return this._ganttSpanStyle(span.from, span.to, this.ganttLayout);
+        let style = this._ganttSpanStyle(span.from, span.to, this.ganttLayout);
+        if (lanes && lanes.count > 1) {
+            style += ` top: ${6 + (lanes.laneOf[booking.id] || 0) * 38}px;`;
+        }
+        return style;
     }
 
-    /** Local hour fraction (0..24) under a client X coordinate of a timeline track. */
+    /** Gantt fraction under a client X coordinate of a timeline track. */
     _ganttFractionFromClientX(track, clientX) {
         const rect = track.getBoundingClientRect();
         const layout = this.ganttLayout;
         const x = Math.min(rect.width, Math.max(0, clientX - rect.left));
-        const hourWidth = Math.max(1, (rect.width - layout.foldPx) / layout.hourCount);
+        const unitWidth = Math.max(1, (rect.width - layout.foldPx) / layout.unitCount);
         let cursor = 0;
         const columns = layout.columns;
         for (let i = 0; i < columns.length; i++) {
             const col = columns[i];
-            const width = col.type === "hour" ? hourWidth : this.foldWidth;
+            const width = col.type === "fold" ? this.foldWidth : unitWidth * col.weight;
             if (x <= cursor + width || i === columns.length - 1) {
                 const ratio = Math.min(1, Math.max(0, (x - cursor) / width));
-                return col.type === "hour" ? col.hour + ratio : col.from + ratio * (col.to - col.from);
+                return col.from + ratio * (col.to - col.from);
             }
             cursor += width;
         }
@@ -715,6 +999,20 @@ export class BookingScreen extends Component {
         const startX = ev.clientX;
         let moved = false;
         this.state.ganttPopover = null;
+
+        if (!this.ganttIsHourScale) {
+            // Multi-day scales: a click on a day (or month) opens the create form on that day.
+            const startY = ev.clientY;
+            const onCellUp = (e) => {
+                window.removeEventListener("pointerup", onCellUp);
+                if (Math.hypot(e.clientX - startX, e.clientY - startY) >= GANTT_DRAG_THRESHOLD_PX) return;
+                const range = this.ganttRange;
+                const day = luxon.DateTime.fromMillis(range.startMs + anchor * 3600000).startOf("day");
+                this.openCreateModal(day.toFormat("yyyy-MM-dd"), table ? table.id : "", { autoAssignTable: false });
+            };
+            window.addEventListener("pointerup", onCellUp);
+            return;
+        }
 
         const update = (clientX) => {
             const f = this._ganttFractionFromClientX(track, clientX);
@@ -780,7 +1078,7 @@ export class BookingScreen extends Component {
 
     /** Open the existing create form prefilled with the selected resource, date, start and duration. */
     _openCreateFromSelection(table, selection) {
-        this.openCreateModal(this.state.currentDate.toFormat("yyyy-MM-dd"), table ? table.id : "", {
+        this.openCreateModal(this.ganttDayDate.toFormat("yyyy-MM-dd"), table ? table.id : "", {
             autoAssignTable: false,
         });
         this.state.newBooking.start_time = this._formatHourFraction(selection.from);
@@ -790,6 +1088,11 @@ export class BookingScreen extends Component {
     /** Press on a card: a click opens the details popover, a drag moves the booking. */
     onGanttPillPointerDown(ev, booking, table, mode = "move") {
         if (ev.button !== undefined && ev.button !== 0) return;
+        // Multi-day scales: cards move by whole days (same time), no resizing.
+        const hourScale = this.ganttIsHourScale;
+        if (!hourScale) {
+            mode = "move";
+        }
         const pill = ev.currentTarget.closest(".pos-gantt-pill");
         const track = pill.closest(".pos-gantt-timeline-track");
         const originRowKey = table ? table.id : 0;
@@ -816,7 +1119,8 @@ export class BookingScreen extends Component {
         }
         this._activeDragCleanup = cleanup;
         const compute = (e) => {
-            const delta = this._snapRound(this._ganttFractionFromClientX(track, e.clientX) - grab);
+            const raw = this._ganttFractionFromClientX(track, e.clientX) - grab;
+            const delta = hourScale ? this._snapRound(raw) : Math.round(raw / 24) * 24;
             const minLength = GANTT_SNAP_HOURS;
             if (mode === "resize-end") {
                 const endDelta = Math.max(delta, minLength - duration);
@@ -876,14 +1180,15 @@ export class BookingScreen extends Component {
         if (!booking) return null;
         const [startDelta, endDelta] = this._dragDeltas(drag);
         const span = this._ganttSpan(booking, startDelta, endDelta);
-        const startMs = booking.startTimestamp + startDelta * 3600000;
-        const endMs = this._bookingEndMillis(booking) + endDelta * 3600000;
+        const startMs = this._shiftMillis(booking.startTimestamp, startDelta);
+        const endMs = this._shiftMillis(this._bookingEndMillis(booking), endDelta);
+        const dayPrefix = this.ganttIsHourScale ? "" : `${luxon.DateTime.fromMillis(startMs).toFormat("ccc d MMM")} `;
         const tableId = drag.rowKey !== drag.originRowKey ? drag.rowKey : null;
         const problem = this._rescheduleProblem(booking, drag);
         return {
             booking,
             style: this._ganttSpanStyle(span.from, span.to, this.ganttLayout),
-            label: `${booking.customerDisplayName} · ${booking.party_size || 0}p · ${this._formatClock(startMs)} - ${this._formatClock(endMs)}`,
+            label: `${booking.customerDisplayName} · ${booking.party_size || 0}p · ${dayPrefix}${this._formatClock(startMs)} - ${this._formatClock(endMs)}`,
             invalid: Boolean(problem),
             title: problem || "",
             tableId,
@@ -904,8 +1209,8 @@ export class BookingScreen extends Component {
             return _t("Only Booked or Checked-In bookings can be moved or resized.");
         }
         const [startDelta, endDelta] = this._dragDeltas(drag);
-        const startMs = booking.startTimestamp + startDelta * 3600000;
-        const endMs = this._bookingEndMillis(booking) + endDelta * 3600000;
+        const startMs = this._shiftMillis(booking.startTimestamp, startDelta);
+        const endMs = this._shiftMillis(this._bookingEndMillis(booking), endDelta);
         if (endMs - startMs < GANTT_SNAP_HOURS * 3600000 - 1) {
             return _t("A booking must last at least 15 minutes.");
         }
@@ -940,9 +1245,14 @@ export class BookingScreen extends Component {
             }
         }
         // Opening hours / closing days of the target row (the server checks again on save).
-        const open = this._ganttOpenSpans(drag.rowKey);
+        // Day view: the displayed day, as before. Multi-day scales: the day the booking lands on.
+        const hourScale = this.ganttIsHourScale;
+        const targetDay = luxon.DateTime.fromMillis(startMs).startOf("day");
+        const open = hourScale
+            ? this._ganttOpenSpans(drag.rowKey)
+            : this._ganttOpenSpans(drag.rowKey, targetDay.toFormat("yyyy-MM-dd"));
         if (open) {
-            const { start } = this.ganttDayBounds;
+            const start = hourScale ? this.ganttDayBounds.start : targetDay.toMillis();
             const from = (startMs - start) / 3600000;
             const to = (endMs - start) / 3600000;
             const inside = from >= 0 && to <= 24 ? open.some(([a, b]) => a <= from + 1e-6 && to <= b + 1e-6) : true;
@@ -956,9 +1266,11 @@ export class BookingScreen extends Component {
         return null;
     }
 
-    /** Merged open [from, to] hour spans of a gantt row on the displayed day, or null if unknown. */
-    _ganttOpenSpans(rowKey) {
-        const availability = this.state.availabilityByDate?.[this.state.currentDate.toFormat("yyyy-MM-dd")];
+    /** Merged open [from, to] hour spans of a gantt row on a day (default: the displayed day), or null if unknown. */
+    _ganttOpenSpans(rowKey, dateStr = null) {
+        const availability = dateStr
+            ? this._availabilityForDate(dateStr)
+            : this.state.availabilityByDate?.[this.ganttDayDate.toFormat("yyyy-MM-dd")];
         const spans = availability && availability[String(rowKey || 0)];
         if (!spans) return null;
         const merged = [];
@@ -989,7 +1301,7 @@ export class BookingScreen extends Component {
             duration: Math.round(duration * 3600) / 3600,
         };
         if (startDelta) {
-            const newStart = luxon.DateTime.fromMillis(booking.startTimestamp + startDelta * 3600000);
+            const newStart = luxon.DateTime.fromMillis(this._shiftMillis(booking.startTimestamp, startDelta));
             vals.start_datetime = newStart.toFormat("yyyy-MM-dd HH:mm:ss");
         }
         if (rowChanged) {
@@ -1974,8 +2286,24 @@ export class BookingScreen extends Component {
     }
 
     // Navigation
+    /** Move a custom range by its own length (Odoo's gantt arrows on a custom range). */
+    _shiftCustomRange(direction) {
+        const s = luxon.DateTime.fromISO(this.state.customStartDate || "");
+        const e = luxon.DateTime.fromISO(this.state.customEndDate || "");
+        if (!s.isValid || !e.isValid || e < s) return false;
+        const days = Math.round(e.diff(s, "days").days) + 1;
+        const shift = { days: days * direction };
+        this.state.customStartDate = s.plus(shift).toFormat("yyyy-MM-dd");
+        this.state.customEndDate = e.plus(shift).toFormat("yyyy-MM-dd");
+        this.state.currentDate = s.plus(shift).startOf("day");
+        return true;
+    }
+
     prevPeriod() {
         const p = this.state.calendarPeriod;
+        if (p === "custom" && this.state.viewMode === "gantt" && this._shiftCustomRange(-1)) {
+            return;
+        }
         if (p === "year") {
             this.state.currentDate = this.state.currentDate.minus({ years: 1 });
         } else if (p === "quarter") {
@@ -1991,6 +2319,9 @@ export class BookingScreen extends Component {
 
     nextPeriod() {
         const p = this.state.calendarPeriod;
+        if (p === "custom" && this.state.viewMode === "gantt" && this._shiftCustomRange(1)) {
+            return;
+        }
         if (p === "year") {
             this.state.currentDate = this.state.currentDate.plus({ years: 1 });
         } else if (p === "quarter") {
@@ -2684,7 +3015,7 @@ export class BookingScreen extends Component {
 
     onSlotClick(table, hour) {
         const hourStr = hour < 10 ? `0${hour}:00` : `${hour}:00`;
-        this.openCreateModal(this.state.currentDate.toFormat("yyyy-MM-dd"), table ? table.id : "", {
+        this.openCreateModal(this.ganttDayDate.toFormat("yyyy-MM-dd"), table ? table.id : "", {
             autoAssignTable: false,
         });
         this.state.newBooking.start_time = hourStr;

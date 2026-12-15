@@ -12,6 +12,10 @@
         <t t-foreach="this.ganttLayout.columns" t-as="col" t-key="col.key">
             <div t-if="col.type === 'hour'" class="pos-gantt-slot"
                  t-att-title="rowTable ? 'Drag to book Table ' + (rowTable.table_number || rowTable.name) : 'Drag to book'"/>
+            <div t-elif="col.type === 'cell'" class="pos-gantt-slot pos-gantt-cell-slot"
+                 t-att-class="{'o_gantt_today': col.isCurrent}"
+                 t-att-style="col.style"
+                 t-att-title="(rowTable ? 'Book Table ' + (rowTable.table_number || rowTable.name) : 'Book') + ' on ' + col.title"/>
             <div t-else="" class="pos-gantt-fold-slot"
                  t-attf-style="width: {{ this.foldWidth }}px;"
                  t-on-click="() => this.toggleGanttFold(col)"/>
@@ -26,7 +30,7 @@
         <t t-foreach="rowBookings || []" t-as="b" t-key="b.id">
             <div class="pos-gantt-pill"
                  t-att-class="[this.getBookingColorClass(b), this.isGanttDragged(b) ? 'o_bk_pill_dragging' : '', this.isGanttMovable(b) ? 'o_bk_pill_movable' : ''].join(' ')"
-                 t-att-style="this.getBookingStyle(b)"
+                 t-att-style="this.getBookingStyle(b, lanes)"
                  role="button" tabindex="0"
                  t-att-aria-label="b.customerDisplayName + ', ' + (b.party_size || 0) + ' guests, ' + b.startTimeStr + ' - ' + b.endTimeStr"
                  t-on-pointerdown.stop="(ev) => this.onGanttPillPointerDown(ev, b, rowTable)"
@@ -35,7 +39,7 @@
                 <span class="o_bk_pill_label text-truncate">
                     <t t-if="b.eventEmoji"><t t-out="b.eventEmoji"/> </t><t t-if="b.has_food_order">&#127869;&#65039; </t><t t-out="b.customerDisplayName"/> &#183; <t t-out="b.party_size || 0"/>p
                 </span>
-                <t t-if="this.isGanttMovable(b)">
+                <t t-if="this.isGanttMovable(b) and this.ganttIsHourScale">
                     <div class="pos-gantt-resize-handle o_bk_resize_start" title="Drag to change the start time"
                          t-on-pointerdown.stop="(ev) => this.onGanttPillPointerDown(ev, b, rowTable, 'resize-start')"/>
                     <div class="pos-gantt-resize-handle o_bk_resize_end" title="Drag to change the end time"
@@ -363,11 +367,20 @@
                     <div class="pos-gantt-header-row">
                         <div class="pos-gantt-resource-header">Resources</div>
                         <div class="pos-gantt-timeline-header" t-att-style="this.ganttTrackStyle">
-                            <div class="pos-gantt-date-label" t-out="this.currentFormattedDate"/>
+                            <div t-if="layout.cell === 'hour'" class="pos-gantt-date-label" t-out="this.currentFormattedDate"/>
+                            <div t-else="" class="pos-gantt-date-label pos-gantt-group-row">
+                                <t t-foreach="this.ganttHeaderGroups" t-as="group" t-key="group.key">
+                                    <div class="pos-gantt-group-label" t-att-style="group.style" t-att-title="group.label">
+                                        <span class="text-truncate" t-out="group.label"/>
+                                    </div>
+                                </t>
+                            </div>
                             <div class="pos-gantt-hours-row">
                                 <t t-foreach="layout.columns" t-as="col" t-key="col.key">
-                                    <div t-if="col.type === 'hour'" class="pos-gantt-hour-cell"
-                                         t-att-class="{'o_gantt_today': col.isCurrent}"
+                                    <div t-if="col.type !== 'fold'" class="pos-gantt-hour-cell"
+                                         t-att-class="{'o_gantt_today': col.isCurrent, 'pos-gantt-day-cell': col.type === 'cell'}"
+                                         t-att-style="col.style"
+                                         t-att-title="col.title"
                                          t-out="col.label"/>
                                     <div t-else="" class="pos-gantt-fold-cell"
                                          t-attf-style="width: {{ this.foldWidth }}px;"
@@ -381,23 +394,27 @@
                     </div>
 
                     <!-- Unassigned row -->
-                    <div class="pos-gantt-row">
+                    <t t-set="unassignedRowBookings" t-value="this.unassignedBookings"/>
+                    <t t-set="unassignedLanes" t-value="this.ganttRowLanes(unassignedRowBookings)"/>
+                    <div class="pos-gantt-row" t-att-style="unassignedLanes.rowStyle">
                         <div class="pos-gantt-resource-cell">Unassigned</div>
                         <div class="pos-gantt-timeline-track" t-att-style="this.ganttTrackStyle" data-row-key="0"
                              t-on-pointerdown="(ev) => this.onGanttTrackPointerDown(ev, null)">
-                            <t t-call="hudson_pos_booking.GanttTrackLayers" rowKey="0" rowTable="null" rowBookings="this.unassignedBookings"/>
+                            <t t-call="hudson_pos_booking.GanttTrackLayers" rowKey="0" rowTable="null" rowBookings="unassignedRowBookings" lanes="unassignedLanes"/>
                         </div>
                     </div>
 
                     <!-- Table rows -->
                     <t t-foreach="this.activeTables" t-as="tbl" t-key="tbl.id">
-                        <div class="pos-gantt-row">
+                        <t t-set="tblRowBookings" t-value="this.getBookingsForTable(tbl.id)"/>
+                        <t t-set="tblLanes" t-value="this.ganttRowLanes(tblRowBookings)"/>
+                        <div class="pos-gantt-row" t-att-style="tblLanes.rowStyle">
                             <div class="pos-gantt-resource-cell">
                                 Table <t t-out="tbl.table_number || tbl.name"/> &#129681;<t t-out="tbl.seats"/>
                             </div>
                             <div class="pos-gantt-timeline-track" t-att-style="this.ganttTrackStyle" t-att-data-row-key="tbl.id"
                                  t-on-pointerdown="(ev) => this.onGanttTrackPointerDown(ev, tbl)">
-                                <t t-call="hudson_pos_booking.GanttTrackLayers" rowKey="tbl.id" rowTable="tbl" rowBookings="this.getBookingsForTable(tbl.id)"/>
+                                <t t-call="hudson_pos_booking.GanttTrackLayers" rowKey="tbl.id" rowTable="tbl" rowBookings="tblRowBookings" lanes="tblLanes"/>
                             </div>
                         </div>
                     </t>
