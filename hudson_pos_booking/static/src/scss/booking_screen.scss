@@ -1643,3 +1643,13 @@ $o-gantt-resource-width: 280px;
     bottom: 0.25rem;
     margin-top: 0;
 }
+
+// Gantt rows are as wide as their timeline, not just the visible part of the screen,
+// so row lines, the header and the Total row continue when scrolled to the right
+// (Week / Month / Quarter / Year timelines are wider than the screen).
+.pos-gantt-scrollable {
+    > .pos-gantt-header-row,
+    > .pos-gantt-row {
+        min-width: max-content;
+    }
+}

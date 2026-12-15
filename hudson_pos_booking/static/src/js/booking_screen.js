@@ -490,7 +490,7 @@ export class BookingScreen extends Component {
             visible.add(Math.floor(this.state.currentTimeHourFraction));
         }
         const { start: dayStart, end: dayEnd } = this.ganttDayBounds;
-        for (const occ of this.tableOccupancy) {
+        for (const occ of this.ganttTodayOccupancy) {
             if (!(occ.startTimestamp < dayEnd && occ.endTimestamp > dayStart)) continue;
             const span = this._ganttSpan(occ);
             for (let h = Math.floor(span.from); h < Math.min(Math.ceil(span.to), 24); h++) {
@@ -601,7 +601,21 @@ export class BookingScreen extends Component {
 
     get ganttLayout() {
         const range = this.ganttRange;
-        const columns = this.ganttColumns;
+        // Day / month columns only depend on the range (and on today, for the highlighted
+        // column): build them once instead of once per table row on every redraw, which
+        // froze the screen on Month / Quarter views with many tables.
+        if (range.cell !== "hour") {
+            const cacheKey = `${range.cell}|${range.period}|${range.startMs}|${range.endMs}|${luxon.DateTime.now().toISODate()}|${this.foldWidth}`;
+            if (this._ganttLayoutCache?.key !== cacheKey) {
+                this._ganttLayoutCache = { key: cacheKey, layout: this._buildGanttLayout(range) };
+            }
+            return this._ganttLayoutCache.layout;
+        }
+        return this._buildGanttLayout(range);
+    }
+
+    _buildGanttLayout(range) {
+        const columns = range.cell === "hour" ? this.ganttColumns : this._ganttCellColumns(range);
         const cellPx = this._ganttCellPx(range);
         let unitCount = 0;
         let folds = 0;
@@ -796,6 +810,28 @@ export class BookingScreen extends Component {
         return occupancy;
     }
 
+    /**
+     * Walk-in occupancy as drawn on the gantt: today only. Past days show none, and an
+     * order left open from an earlier day is drawn from the current time (the table is
+     * still occupied now, but its past is not shown). Display only: the booking checks
+     * keep using tableOccupancy.
+     */
+    get ganttTodayOccupancy() {
+        const now = luxon.DateTime.now();
+        const nowMs = now.toMillis();
+        const todayStart = now.startOf("day").toMillis();
+        const todayEnd = now.startOf("day").plus({ days: 1 }).toMillis();
+        const result = [];
+        for (const occ of this.tableOccupancy) {
+            const carriedOver = occ.startTimestamp < todayStart;
+            const startTimestamp = carriedOver ? nowMs : occ.startTimestamp;
+            const endTimestamp = Math.min(occ.endTimestamp, todayEnd);
+            if (endTimestamp <= startTimestamp) continue;
+            result.push({ ...occ, startTimestamp, endTimestamp, carriedOver, openSinceMs: occ.startTimestamp });
+        }
+        return result;
+    }
+
     /** Walk-in occupancy of a table (or a table merged with it) overlapping [startMs, endMs). */
     _tableOccupancyIn(tableIds, startMs, endMs) {
         const ids = new Set(tableIds);
@@ -809,14 +845,21 @@ export class BookingScreen extends Component {
         if (!tableId) return [];
         const { start, end } = this.ganttDayBounds;
         const layout = this.ganttLayout;
-        return this._tableOccupancyIn([tableId], start, end).map((occ) => {
-            const span = this._ganttSpan(occ);
-            return {
-                key: occ.key,
-                style: this._ganttSpanStyle(span.from, span.to, layout),
-                tooltip: _t("This table is currently occupied"),
-            };
-        });
+        const ids = new Set([tableId]);
+        return this.ganttTodayOccupancy
+            .filter((occ) => occ.startTimestamp < end && occ.endTimestamp > start && occ.tableIds.some((id) => ids.has(id)))
+            .map((occ) => {
+                const span = this._ganttSpan(occ);
+                return {
+                    key: occ.key,
+                    style: this._ganttSpanStyle(span.from, span.to, layout),
+                    tooltip: occ.carriedOver
+                        ? _t("This table is currently occupied (order open since %(since)s). Close the order if the guest has left.", {
+                              since: luxon.DateTime.fromMillis(occ.openSinceMs).toFormat("dd MMM HH:mm"),
+                          })
+                        : _t("This table is currently occupied"),
+                };
+            });
     }
 
     // ==========================================
