@@ -238,11 +238,47 @@ patch(PosStore.prototype, {
     },
 
     /**
+     * True for the own order of a waitlist party at a table other parties also use (shared
+     * table, or one part of a split group). Such an order is never merged into, or cancelled
+     * with, the other orders of its table: each party keeps its own order and bill.
+     */
+    isWaitlistSeparateOrder(order) {
+        if (!order) {
+            return false;
+        }
+        return ["shared", "split"].includes(order.waitlist_seating) || this.isWaitlistSplitOrder(order);
+    },
+
+    /** Orders list label: "W-003 · Shared table", "W-005 · Group 2/3", ... ("" otherwise). */
+    waitlistOrderLabel(order) {
+        if (!order?.waitlist_token) {
+            return "";
+        }
+        const kind = {
+            private: _t("Private table"),
+            combined: _t("Combined tables"),
+            shared: _t("Shared table"),
+            split: order.waitlist_part ? _t("Group %s", order.waitlist_part) : _t("Group"),
+        }[order.waitlist_seating];
+        return kind ? `${order.waitlist_token} · ${kind}` : order.waitlist_token;
+    },
+
+    /** Label a waitlist party's order on this terminal at once (the server sets the same). */
+    _labelWaitlistOrder(order, entry, seating, part = false) {
+        if (!order || !entry) {
+            return;
+        }
+        order.waitlist_token = entry.token || false;
+        order.waitlist_seating = seating;
+        order.waitlist_part = part || false;
+    },
+
+    /**
      * The local order of one part of a split group: the part's own order (by the uuid issued at
      * seating), created on its table when this terminal does not have it yet. Never another
      * party's order on that table.
      */
-    async _waitlistPartOrder(part, partnerId) {
+    async _waitlistPartOrder(part, partnerId, label = null) {
         let order = this.models["pos.order"].getBy("uuid", part.order_uuid);
         if (order) {
             return order;
@@ -255,6 +291,9 @@ patch(PosStore.prototype, {
             table = table.getParent();
         }
         order = this.addNewOrder({ table_id: table, uuid: part.order_uuid });
+        if (label) {
+            this._labelWaitlistOrder(order, label.entry, "split", label.part);
+        }
         order.setCustomerCount(part.guests);
         order.uiState.guestSetted = true;
         order.uiState.booked = true;
@@ -272,8 +311,12 @@ patch(PosStore.prototype, {
      */
     async openWaitlistSplit(result, entry, open = true) {
         const created = [];
-        for (const part of result.split_parts || []) {
-            const order = await this._waitlistPartOrder(part, entry.partner_id);
+        const parts = result.split_parts || [];
+        for (const [index, part] of parts.entries()) {
+            const order = await this._waitlistPartOrder(part, entry.partner_id, {
+                entry,
+                part: `${index + 1}/${parts.length}`,
+            });
             if (order) {
                 created.push(order);
             }
@@ -389,7 +432,15 @@ patch(PosStore.prototype, {
      * ``orderUuid`` is issued by the server when seating: it keeps this order separate on sync.
      * The waitlist customer is set on the guest's own order.
      */
-    async openWaitlistTable(tableId, partySize, shared = false, partnerId = false, orderUuid = false, open = true) {
+    async openWaitlistTable(
+        tableId,
+        partySize,
+        shared = false,
+        partnerId = false,
+        orderUuid = false,
+        open = true,
+        label = null
+    ) {
         let table = this.models["restaurant.table"]?.get(tableId);
         if (!table) {
             return;
@@ -404,6 +455,9 @@ patch(PosStore.prototype, {
                 data.uuid = orderUuid;
             }
             const order = this.addNewOrder(data);
+            if (label) {
+                this._labelWaitlistOrder(order, label.entry, label.seating);
+            }
             order.setCustomerCount(partySize);
             order.uiState.guestSetted = true;
             const partner = await this.getWaitlistPartner(partnerId);

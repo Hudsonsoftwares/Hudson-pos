@@ -439,4 +439,18 @@
         </xpath>
     </t>
 
+    <!-- Orders list: which waitlist party an order is (several parties can share one table). -->
+    <t t-name="hudson_pos_waitlist.TicketScreen" t-inherit="point_of_sale.TicketScreen" t-inherit-mode="extension">
+        <xpath expr="//td[hasclass('order-name')]" position="inside">
+            <t t-set="waitlistLabel" t-value="this.waitlistOrderLabel(order)"/>
+            <div t-if="waitlistLabel" t-attf-class="o_hw_order_waitlist badge rounded mt-1 {{ this.waitlistOrderBadgeClass(order) }}"
+                 style="font-size: 0.75rem !important;" t-out="waitlistLabel"/>
+        </xpath>
+        <xpath expr="//div[hasclass('mobileOrderList')]/div[hasclass('order-name')]" position="inside">
+            <t t-set="waitlistLabel" t-value="this.waitlistOrderLabel(order)"/>
+            <div t-if="waitlistLabel" t-attf-class="o_hw_order_waitlist badge rounded mt-1 {{ this.waitlistOrderBadgeClass(order) }}"
+                 style="font-size: 0.75rem !important;" t-out="waitlistLabel"/>
+        </xpath>
+    </t>
+
 </templates>

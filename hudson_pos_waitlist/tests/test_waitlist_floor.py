@@ -183,8 +183,10 @@ class TestWaitlistFloorMatching(TestFrontendCommon):
         self.tables[2].parent_id = self.tables[4]
         self.tables[1].active = False
         rows, _data = self._rows(self._guest())
-        self.assertNotIn(2, rows, "merged child table: its orders live on the parent")
-        self.assertNotIn(1, rows)
+        # Nobody sits at 4 + 2: a merge left over from an earlier visit, each table free alone.
+        self.assertEqual((rows[2]['status'], rows[2]['merged_with']), ('match', False))
+        self.assertFalse(rows[4]['merged_numbers'])
+        self.assertNotIn(1, rows, "inactive table")
 
     # ------------------------------------------------------------------
     # Host assignment
@@ -351,6 +353,8 @@ class TestWaitlistFloorMatching(TestFrontendCommon):
         self.assertEqual(result['merged_tables'],
                          [{'id': self.tables[5].id, 'parent_id': self.tables[4].id, 'parent_side': 'right'}])
         self.assertEqual(entry._public_status()['table'], '4 + 5')
+        order = self._open_own_order(entry, result)
+        self.assertEqual((order.waitlist_token, order.waitlist_seating), (entry.token, 'combined'))
         status = entry._public_status()
         self.assertIn('at Table 4', status['seats_label'])
         self.assertIn('at Table 5', status['seats_label'])
@@ -360,7 +364,7 @@ class TestWaitlistFloorMatching(TestFrontendCommon):
         other = self._guest(phone='9550000002', party_size='2')
         rows, _data = self._rows(other)
         self.assertEqual(rows[4]['status'], 'busy')
-        self.assertNotIn(5, rows, "merged under table 4")
+        self.assertEqual((rows[5]['status'], rows[5]['merged_with']), ('busy', 4), "merged with table 4, in use")
         for table in (self.tables[4], self.tables[5]):
             self.assertFalse(self._seat(other, table)['ok'])
         self.assertEqual(other.state, 'waiting')
@@ -648,6 +652,9 @@ class TestWaitlistFloorMatching(TestFrontendCommon):
         self.assertNotEqual(guest_a.partner_id, guest_b.partner_id)
         self.assertEqual((order_a.customer_count, order_b.customer_count), (3, 1))
         self.assertEqual((guest_a.shared_seating, guest_b.shared_seating), (False, True))
+        # The POS Orders list tells the two parties apart; B's order is the separate one.
+        self.assertEqual((order_a.waitlist_token, order_a.waitlist_seating), (guest_a.token, 'private'))
+        self.assertEqual((order_b.waitlist_token, order_b.waitlist_seating), (guest_b.token, 'shared'))
         # Each guest sees the table's seat count; the sharing guest also sees their own share.
         status_a, status_b = guest_a._public_status(), guest_b._public_status()
         self.assertEqual((status_a['table_seats'], status_a['shared_seating']), (4, False))

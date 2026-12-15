@@ -151,8 +151,13 @@ class TestWaitlistSplitSeating(TestFrontendCommon):
             part_orders[part['table_number']] = order
             self.assertEqual(self._sync_target(part['order_uuid'], table), order)
         self.assertEqual(group.seat_ids.pos_order_id, self.env['pos.order'].union(*part_orders.values()))
+        # Each part's order says which group / part it is (POS Orders list, shared-table rules).
+        self.assertEqual(
+            {n: (o.waitlist_token, o.waitlist_seating, o.waitlist_part) for n, o in part_orders.items()},
+            {5: (group.token, 'split', '1/3'), 4: (group.token, 'split', '2/3'), 2: (group.token, 'split', '3/3')})
         for number, order in others.items():
             self.assertEqual(order.customer_count, {2: 1, 4: 1, 5: 2, 1: 4, 3: 4}[number], "others untouched")
+            self.assertFalse(order.waitlist_seating, "the other guests' orders are not waitlist orders")
         # A walk-in's new order on table 4 still goes to the walk-in's order, never the part's.
         self.assertEqual(self._sync_target('cccccccc-0000-4000-8000-000000000001', self.tables[4]), others[4])
 

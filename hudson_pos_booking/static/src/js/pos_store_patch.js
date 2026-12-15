@@ -57,18 +57,46 @@ patch(PosStore.prototype, {
         return super.removeOrder(...arguments);
     },
 
+    /**
+     * An open order never stays without a preset: it gets the POS's default one. Odoo leaves
+     * the order with no preset when the "Select preset" popup is closed without a choice (it
+     * opens by itself on a new Direct Sale order, e.g. after a table is released).
+     */
+    _ensureDefaultPreset(order) {
+        const preset = this.config.default_preset_id;
+        if (
+            this.config.use_presets &&
+            preset &&
+            order &&
+            !order.preset_id &&
+            !order.finalized &&
+            !order.isRefund &&
+            this.config.available_preset_ids.some((p) => p.id === preset.id)
+        ) {
+            order.setPreset(preset);
+        }
+    },
+
+    createNewOrder() {
+        const order = super.createNewOrder(...arguments);
+        // Set at once: the popup Odoo may open now shows it selected, and closing the popup
+        // keeps it; picking another preset there still replaces it.
+        this._ensureDefaultPreset(order);
+        return order;
+    },
+
+    async selectPreset(preset = false, order = this.getOrder()) {
+        const result = await super.selectPreset(...arguments);
+        this._ensureDefaultPreset(order); // popup closed without a choice
+        return result;
+    },
+
     async setTable(table, orderUuid = null) {
         await super.setTable(...arguments);
         const order = this.getOrder();
-        if (
-            this.config.use_presets &&
-            this.config.default_preset_id &&
-            order &&
-            order.table_id &&
-            !order.preset_id &&
-            !order.isRefund
-        ) {
-            order.setPreset(this.config.default_preset_id);
+        this._ensureDefaultPreset(order);
+        if (this.config.use_booking && table && order) {
+            this.ensureBookingSettledAndNamed(order);
         }
     },
 
@@ -428,8 +456,14 @@ patch(PosStore.prototype, {
             }
         }
 
+        // A shared table (hudson_pos_waitlist: a party seated next to another one, each with its
+        // own order): the other empty orders belong to parties still sitting there, not orphans.
+        const isSharedTable = [order, ...otherDraftsOnTable].some(
+            (o) => typeof this.isWaitlistSeparateOrder === "function" && this.isWaitlistSeparateOrder(o)
+        );
+
         // 2. Clear any lingering empty orphan draft orders on these tables (preserve paid `order` itself!)
-        for (const orphan of otherDraftsOnTable) {
+        for (const orphan of isSharedTable ? [] : otherDraftsOnTable) {
             try {
                 if (orphan.isSynced) {
                     orphan.state = "cancel";
@@ -519,18 +553,9 @@ patch(PosStore.prototype, {
 
     setOrder(order) {
         super.setOrder(...arguments);
+        this._ensureDefaultPreset(order);
         if (order && !order.finalized && this.config.use_booking) {
             this.ensureBookingSettledAndNamed(order);
-        }
-    },
-
-    async setTable(table, order = null) {
-        await super.setTable(...arguments);
-        if (this.config.use_booking && table) {
-            const currentOrder = this.getOrder();
-            if (currentOrder) {
-                this.ensureBookingSettledAndNamed(currentOrder);
-            }
         }
     },
 

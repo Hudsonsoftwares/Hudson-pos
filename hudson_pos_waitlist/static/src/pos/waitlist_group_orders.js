@@ -118,7 +118,10 @@ export class WaitlistGroupOrders extends Component {
 
     async openPart(part) {
         const group = this.state.group;
-        const order = await this.pos._waitlistPartOrder(part, group.partner_id);
+        const order = await this.pos._waitlistPartOrder(part, group.partner_id, {
+            entry: { token: group.token },
+            part: `${group.parts.indexOf(part) + 1}/${group.parts.length}`,
+        });
         if (!order) {
             this.state.message = _t("Table %s is not on this Point of Sale's floor plan.", part.table_number);
             return;

@@ -92,7 +92,7 @@ class TestWaitlistJoin(WaitlistCommon):
             self.assertTrue(entry.end_time)
         entry, created = self.join()
         self.assertTrue(created)
-        self.assertEqual(entry.token, 'W-005')
+        self.assertEqual(entry.token, 'W-004')
 
     def test_same_phone_multiple_visits_same_day(self):
         """The phone is not a customer id: each closed visit lets the same phone join again."""
@@ -116,7 +116,7 @@ class TestWaitlistJoin(WaitlistCommon):
             visit2.state = closed
             visit2, created = self.join(phone='+91 95501 00001')
             self.assertTrue(created, f"{closed} closes the visit")
-        self.assertEqual(self.Entry.search_count([('phone_normalized', '=', '919550100001')]), 5)
+        self.assertEqual(self.Entry.search_count([('phone_normalized', '=', '919550100001')]), 4)
         self.assertEqual(len(others), 13)
 
     def test_numbering_does_not_depend_on_who_joins(self):

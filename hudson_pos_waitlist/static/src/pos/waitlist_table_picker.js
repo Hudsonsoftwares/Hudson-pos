@@ -771,7 +771,15 @@ export class WaitlistTablePicker extends Component {
                 result.shared,
                 this.props.entry.partner_id,
                 result.order_uuid,
-                openOrder
+                openOrder,
+                {
+                    entry: this.props.entry,
+                    seating: result.shared
+                        ? "shared"
+                        : (result.table_ids || []).length > 1
+                        ? "combined"
+                        : "private",
+                }
             );
             return;
         }

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Hudson POS Waitlist - QR Self Join',
-    'version': '20.0.1.15.0',
+    'version': '20.0.1.16.0',
     'category': 'Point of Sale',
     'summary': 'QR Self Join: guests join the restaurant waitlist from their phone and track their place',
     'description': """
@@ -117,6 +117,7 @@ Phase 9 - Multi-company
             'hudson_pos_waitlist/static/src/pos/waitlist_table_picker.js',
             'hudson_pos_waitlist/static/src/pos/waitlist_panel.js',
             'hudson_pos_waitlist/static/src/pos/waitlist_group_orders.js',
+            'hudson_pos_waitlist/static/src/pos/shared_table_orders.js',
             'hudson_pos_waitlist/static/src/pos/waitlist_panel.xml',
             'hudson_pos_waitlist/static/src/pos/navbar_patch.js',
             'hudson_pos_waitlist/static/src/pos/release_table_patch.js',

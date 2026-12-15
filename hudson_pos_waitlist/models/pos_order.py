@@ -32,8 +32,45 @@ def notify_waitlist_floors(env, floors):
     waiting._notify_backend()
 
 
+WAITLIST_SEATING_SELECTION = [
+    ('private', "Private table"),
+    ('combined', "Combined tables"),
+    ('shared', "Shared table"),
+    ('split', "Split group"),
+]
+# Seatings whose order must stay its own order on a table other parties also use.
+WAITLIST_SEPARATE_SEATINGS = ('shared', 'split')
+
+
 class PosOrder(models.Model):
     _inherit = 'pos.order'
+
+    # How the waitlist party of this order was seated. Stored on the order so every POS gets it
+    # with the order itself (orders list badge, "never merge a shared table's orders" rule).
+    waitlist_token = fields.Char(string="Waitlist No.", readonly=True, copy=False, index='btree_not_null')
+    waitlist_seating = fields.Selection(WAITLIST_SEATING_SELECTION, string="Waitlist Seating",
+                                        readonly=True, copy=False)
+    waitlist_part = fields.Char(string="Group Part", readonly=True, copy=False,
+                                help="Split group: this order's part, e.g. 2/3 (table 2 of 3).")
+
+    @api.model
+    def _waitlist_seating_vals(self, entry, part=None):
+        """``waitlist_*`` values of the order of ``entry`` (or of one ``part`` of its split)."""
+        entry = entry.sudo()
+        if part:
+            parts = entry._split_parts()
+            index = list(parts.ids).index(part.id) + 1 if part.id in parts.ids else 0
+            return {'waitlist_token': entry.token, 'waitlist_seating': 'split',
+                    'waitlist_part': '%s/%s' % (index, len(parts)) if index else False}
+        if entry.split_seating:
+            seating = 'split'
+        elif entry.shared_seating:
+            seating = 'shared'
+        elif len(entry.table_ids) > 1:
+            seating = 'combined'
+        else:
+            seating = 'private'
+        return {'waitlist_token': entry.token, 'waitlist_seating': seating, 'waitlist_part': False}
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -43,11 +80,16 @@ class PosOrder(models.Model):
         if uuids:
             for entry in self.env['pos.waitlist.entry'].sudo().search([
                     ('pos_order_uuid', 'in', uuids), ('pos_order_id', '=', False)]):
-                entry.pos_order_id = orders.filtered(lambda o: o.uuid == entry.pos_order_uuid)[:1]
+                order = orders.filtered(lambda o: o.uuid == entry.pos_order_uuid)[:1]
+                entry.pos_order_id = order
+                if not entry.split_seating:  # a split's orders are labelled per part below
+                    order.sudo().write(self._waitlist_seating_vals(entry))
             # A part of a split group: its own order at its table.
             for part in self.env['pos.waitlist.seat'].sudo().search([
                     ('pos_order_uuid', 'in', uuids), ('pos_order_id', '=', False)]):
-                part.pos_order_id = orders.filtered(lambda o: o.uuid == part.pos_order_uuid)[:1]
+                order = orders.filtered(lambda o: o.uuid == part.pos_order_uuid)[:1]
+                part.pos_order_id = order
+                order.sudo().write(self._waitlist_seating_vals(part.entry_id, part))
         # A new order on a table: that table is now occupied.
         notify_waitlist_floors(self.env, orders.sudo().table_id.floor_id)
         return orders

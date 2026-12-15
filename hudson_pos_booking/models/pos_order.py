@@ -152,6 +152,11 @@ class PosOrder(models.Model):
                 if non_empty_drafts:
                     continue
                 empty_drafts = other_drafts - non_empty_drafts
+                # A shared table (hudson_pos_waitlist: parties seated together, each with its own
+                # order): the other empty orders belong to parties still at the table.
+                if 'waitlist_seating' in PosOrder._fields and any(
+                        o.waitlist_seating in ('shared', 'split') for o in order | other_drafts):
+                    empty_drafts = PosOrder
                 if empty_drafts:
                     empty_drafts.write({'state': 'cancel'})
                     if order.config_id and order.config_id.current_session_id:
