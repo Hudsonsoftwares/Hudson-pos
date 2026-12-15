@@ -1,43 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates id="template" xml:space="preserve">
-    <!-- Reserved Badge on Floor Plan Tables - Clean Header with Guest Name, Time, and Quick Actions (Strictly Today Only) -->
+    <!-- Reservation on a floor-plan table, Odoo style: a small "11:00am [2p] / guest" card under the
+         table, and a red late chip (53') where the table timer sits. Shown from 1 hour before the time.
+         No status is shown here (status is handled in the Booking tab). Tapping it is a
+         tap on the table: it never checks the guest in by itself (Open Table popup once due). -->
     <t t-inherit="pos_restaurant.floor_screen_element" t-inherit-mode="extension">
         <xpath expr="//div[contains(@t-attf-class, 'o_fp_table')]" position="inside">
             <t t-if="table.getUpcomingBooking">
-                <t t-set="booking" t-value="table.getUpcomingBooking()"/>
-                <div t-if="booking"
-                     class="pos-booking-badge position-absolute top-0 start-0 end-0 p-1 rounded-top d-flex flex-column z-2 shadow-sm cursor-pointer"
-                     t-attf-class="{{ booking.state === 'checked_in' ? 'bg-primary text-white' : 'bg-warning text-dark' }}"
-                     style="font-size: 0.68rem; line-height: 1.15; pointer-events: auto; cursor: pointer; border-bottom: 1px solid rgba(0,0,0,0.18); box-shadow: 0 2px 4px rgba(0,0,0,0.12);"
-                     t-on-click.stop="() => this.pos.loadBookingIntoTable(booking, table)"
-                     t-attf-title="Click to load order: {{ booking.eventEmoji ? booking.eventEmoji + ' ' : '' }}{{ booking.eventTypeName ? booking.eventTypeName + ' | ' : '' }}{{ booking.customerDisplayName }} | {{ booking.startTimeStr }} ({{ booking.party_size }}p){{ booking.has_food_order ? ' | Prepaid: $' + booking.food_order_total : '' }}">
-                    <!-- Row 1: Guest Name & Prepaid Pill -->
-                    <div class="d-flex align-items-center justify-content-between w-100 overflow-hidden">
-                        <span class="fw-bold text-truncate text-start flex-grow-1" style="font-size: 0.68rem; max-width: calc(100% - 32px);">
-                            <span t-if="booking.eventEmoji" class="me-1" t-out="booking.eventEmoji"/>
-                            <t t-out="booking.customerDisplayName || 'Guest'"/>
-                        </span>
-                        <span t-if="booking.has_food_order" class="badge rounded-pill bg-success text-white px-1 py-0 ms-1 flex-shrink-0" style="font-size: 0.52rem; letter-spacing: 0.5px;">PAID</span>
+                <t t-set="booking" t-value="this.getFloorBooking ? this.getFloorBooking(table) : table.getUpcomingBooking()"/>
+                <t t-if="booking">
+                    <t t-set="bookingLateLabel" t-value="this.getFloorBookingLateLabel ? this.getFloorBookingLateLabel(table, booking) : ''"/>
+                    <div t-if="bookingLateLabel and !this.state.tableTimer[table.id]"
+                         class="table-timer-badge o_bk_floor_late_chip text-bg-danger position-absolute bottom-0 mb-1 lh-sm rounded px-1"
+                         style="font-size: 0.775rem;"
+                         t-out="bookingLateLabel"/>
+                    <div class="o_bk_floor_card position-absolute text-center lh-sm rounded px-2 py-1">
+                        <div><t t-out="this.getFloorBookingTime ? this.getFloorBookingTime(booking) : booking.startTimeStr"/> [<t t-out="booking.party_size || 2"/>p]</div>
+                        <div class="text-truncate" t-out="booking.customerDisplayName || 'Guest'"/>
                     </div>
-                    <!-- Row 2: Time, Party size & Quick Action Button -->
-                    <div class="d-flex align-items-center justify-content-between w-100 mt-1" style="font-size: 0.60rem;">
-                        <span class="fw-semibold opacity-90"><i class="fa fa-clock-o me-0"/> <t t-out="booking.startTimeStr"/> (<t t-out="booking.party_size || 2"/>p)</span>
-                        <!-- Quick Check-in action (loads order into table) -->
-                        <button t-if="booking.state === 'confirmed'"
-                                class="btn btn-sm py-0 px-1 rounded bg-white text-success border-0 shadow-xs ms-1 fw-bold"
-                                style="font-size: 0.56rem; line-height: 1.1;"
-                                t-on-click.stop="() => this.pos.loadBookingIntoTable(booking, table)"
-                                title="Check In &amp; Load Order">
-                            ✓ In
-                        </button>
-                        <!-- Checked-in state indicator (Table is automatically released on payment validation) -->
-                        <span t-elif="booking.state === 'checked_in'"
-                              class="badge bg-white text-primary fw-bold px-1 py-0 shadow-xs"
-                              style="font-size: 0.56rem; line-height: 1.1;">
-                            Seated
-                        </span>
-                    </div>
-                </div>
+                </t>
             </t>
         </xpath>
     </t>

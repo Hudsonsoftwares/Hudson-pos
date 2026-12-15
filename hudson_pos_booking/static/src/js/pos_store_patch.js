@@ -5,6 +5,8 @@ import { getOnNotified } from "@point_of_sale/utils";
 import { _t } from "@web/core/l10n/translation";
 import { AlertDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { debounce } from "@web/core/utils/timing";
+import { makeAwaitable } from "@point_of_sale/app/utils/make_awaitable_dialog";
+import { BookingTableOpenDialog } from "@hudson_pos_booking/js/booking_table_open_dialog";
 
 function upsertBooking(posStore, data) {
     if (!data) return;
@@ -256,8 +258,50 @@ patch(PosStore.prototype, {
                 await this.loadBookingIntoTable(booking, table);
                 return;
             }
+            // A reservation not checked in yet whose time has arrived: ask whether the guest
+            // at the table is that reservation's guest. Nothing changes until staff choose.
+            const arrived = this.getArrivedReservation(table);
+            if (arrived) {
+                const choice = await makeAwaitable(this.dialog, BookingTableOpenDialog, {
+                    title: _t("Open Table for %s?", arrived.customerDisplayName || _t("Guest")),
+                    body: _t("Please confirm it's for the reservation of %(guest)s (%(party)sp %(time)s)", {
+                        guest: arrived.customerDisplayName || _t("Guest"),
+                        party: arrived.party_size || 0,
+                        time: arrived.startTimeStr || "",
+                    }),
+                });
+                if (choice === "confirm") {
+                    // Staff confirmed: check in, then open the table (existing check-in flow).
+                    await this.loadBookingIntoTable(arrived, table);
+                    return;
+                }
+                if (choice !== "another_guest") {
+                    return; // Discard / dialog closed: the table is not opened.
+                }
+                // Another Guest: normal walk-in flow, the reservation keeps its status.
+            }
         }
         return super.setTableFromUi(table, orderUuid);
+    },
+
+    /**
+     * Reservation (not checked in yet) on a table, or on a table merged into it, whose
+     * scheduled time has arrived or passed; the most overdue one. Null when none.
+     */
+    getArrivedReservation(table, nowMs = Date.now()) {
+        if (!table) return null;
+        const tables = [table, ...(Array.isArray(table.children) ? table.children : [])];
+        const arrived = [];
+        for (const tbl of tables) {
+            const bookings = typeof tbl?.getActiveBookings === "function" ? tbl.getActiveBookings(nowMs) : [];
+            for (const b of bookings) {
+                if (["confirmed", "booked"].includes(b.state) && b.startTimestamp && b.startTimestamp <= nowMs && !arrived.includes(b)) {
+                    arrived.push(b);
+                }
+            }
+        }
+        arrived.sort((a, b) => a.startTimestamp - b.startTimestamp);
+        return arrived[0] || null;
     },
 
     async loadBookingIntoTable(booking, table) {

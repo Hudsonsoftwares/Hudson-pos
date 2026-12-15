@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <!-- "Open Table for <guest>?" asked when a table's reservation time has arrived. -->
+    <t t-name="hudson_pos_booking.BookingTableOpenDialog">
+        <Dialog size="'md'" title="this.props.title">
+            <p class="mb-0" t-out="this.props.body"/>
+            <t t-set-slot="footer">
+                <button class="btn btn-primary o_bk_open_confirm" t-on-click="() => this.choose('confirm')">Confirm</button>
+                <button class="btn btn-secondary o_bk_open_another" t-on-click="() => this.choose('another_guest')">Another Guest</button>
+                <button class="btn btn-secondary o_bk_open_discard" t-on-click="() => this.choose('discard')">Discard</button>
+            </t>
+        </Dialog>
+    </t>
+</templates>

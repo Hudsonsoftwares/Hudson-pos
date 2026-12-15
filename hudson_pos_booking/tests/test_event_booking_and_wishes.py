@@ -12,14 +12,14 @@ from odoo.tests.common import HttpCase, TransactionCase, tagged
 
 def _ensure_restaurant_setup(env):
     """Helper to guarantee an active booking POS config, floor, and tables exist in test env."""
-    bank_journal = env['account.journal'].search([('type', '=', 'bank')], limit=1)
+    bank_journal = env['account.journal'].search([('type', '=', 'bank'), ('company_id', '=', env.company.id)], limit=1)
     if not bank_journal:
         bank_journal = env['account.journal'].create({
             'name': 'Event Bank Test',
             'type': 'bank',
             'code': 'EBNK',
         })
-    sale_journal = env['account.journal'].search([('type', '=', 'sale')], limit=1)
+    sale_journal = env['account.journal'].search([('type', '=', 'sale'), ('company_id', '=', env.company.id)], limit=1)
     if not sale_journal:
         sale_journal = env['account.journal'].create({
             'name': 'Event Sale Test',

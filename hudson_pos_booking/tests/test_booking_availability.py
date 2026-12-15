@@ -31,14 +31,14 @@ class TestBookingAvailability(TransactionCase):
         })
 
         # Ensure journals exist for pos.config
-        bank_journal = cls.env['account.journal'].search([('type', '=', 'bank')], limit=1)
+        bank_journal = cls.env['account.journal'].search([('type', '=', 'bank'), ('company_id', '=', cls.env.company.id)], limit=1)
         if not bank_journal:
             bank_journal = cls.env['account.journal'].create({
                 'name': 'Bank Test',
                 'type': 'bank',
                 'code': 'BNKT',
             })
-        sale_journal = cls.env['account.journal'].search([('type', '=', 'sale')], limit=1)
+        sale_journal = cls.env['account.journal'].search([('type', '=', 'sale'), ('company_id', '=', cls.env.company.id)], limit=1)
         if not sale_journal:
             sale_journal = cls.env['account.journal'].create({
                 'name': 'Sale Test',

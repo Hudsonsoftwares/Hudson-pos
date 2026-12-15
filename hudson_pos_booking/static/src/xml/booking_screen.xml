@@ -23,6 +23,10 @@
         <t t-foreach="this.getGanttClosedBlocks(rowKey)" t-as="block" t-key="block.key">
             <div class="pos-gantt-closed" t-att-style="block.style"/>
         </t>
+        <t t-foreach="this.getGanttOccupiedBlocks(rowKey)" t-as="occ" t-key="occ.key">
+            <div class="pos-gantt-occupied" t-att-style="occ.style"
+                 t-att-data-tooltip="occ.tooltip" t-att-aria-label="occ.tooltip" role="note"/>
+        </t>
         <t t-set="sel" t-value="this.ganttSelectionInfo"/>
         <div t-if="sel and sel.rowKey === rowKey" class="pos-gantt-selection" t-att-style="sel.style">
             <span class="text-truncate" t-out="sel.label"/>
@@ -419,13 +423,13 @@
                         </div>
                     </t>
 
-                    <!-- Total row: bookings per visible hour (read only, no create / drag / resize) -->
+                    <!-- Total row: guests (covers) per visible hour (read only, no create / drag / resize) -->
                     <div class="pos-gantt-row pos-gantt-total-row" aria-label="Total bookings per hour">
                         <div class="pos-gantt-resource-cell">Total</div>
                         <div class="pos-gantt-timeline-track pos-gantt-total-track" t-att-style="this.ganttTrackStyle">
                             <t t-foreach="this.ganttTotals" t-as="bar" t-key="bar.key">
                                 <div class="pos-gantt-total-bar" t-att-style="bar.style" t-att-title="bar.title">
-                                    <span class="pos-gantt-total-count" t-out="bar.count"/>
+                                    <span class="pos-gantt-total-count" t-out="bar.guests"/>
                                 </div>
                             </t>
                         </div>
@@ -945,27 +949,6 @@
                                         </option>
                                     </t>
                                 </select>
-                            </div>
-
-                            <!-- Celebration details (celebrant, occasion, special day): only for booking
-                                 types with 'Event / Celebration Booking' on, like the website form.
-                                 Hidden values stay in the form state and are never cleared. -->
-                            <div t-if="this.modalIsEventType" class="o_bk_row">
-                                <i class="oi o_bk_icon" data-icon="card_giftcard"/>
-                                <div class="d-flex flex-grow-1 gap-3 flex-wrap">
-                                    <input type="text" class="o_bk_input flex-grow-1" style="min-width: 150px; width: auto;"
-                                           placeholder="Celebrant"
-                                           t-att-value="this.state.newBooking.celebrant_name"
-                                           t-on-input="(ev) => this.state.newBooking.celebrant_name = ev.target.value"/>
-                                    <input type="text" class="o_bk_input flex-grow-1" style="min-width: 150px; width: auto;"
-                                           placeholder="Occasion"
-                                           t-att-value="this.state.newBooking.occasion_title"
-                                           t-on-input="(ev) => this.state.newBooking.occasion_title = ev.target.value"/>
-                                    <input type="date" class="o_bk_input o_bk_input_auto"
-                                           title="Special Day (for next-year wishes)"
-                                           t-att-value="this.state.newBooking.occasion_date"
-                                           t-on-change="(ev) => this.state.newBooking.occasion_date = ev.target.value"/>
-                                </div>
                             </div>
 
                             <!-- Notes -->

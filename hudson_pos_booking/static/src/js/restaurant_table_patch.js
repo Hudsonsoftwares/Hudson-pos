@@ -1,4 +1,6 @@
 import { patch } from "@web/core/utils/patch";
+import { onWillUnmount, proxy } from "@odoo/owl";
+import { _t } from "@web/core/l10n/translation";
 import { LazyTranslatedString } from "@web/core/l10n/translation";
 import { RestaurantTable } from "@pos_restaurant/app/models/restaurant_table";
 import { FloorPlan } from "@pos_restaurant/app/screens/floor_screen/floor_plan/floor_plan";
@@ -7,6 +9,11 @@ import { OrderDisplay } from "@point_of_sale/app/components/order_display/order_
 import { TicketScreen } from "@point_of_sale/app/screens/ticket_screen/ticket_screen";
 import { PaymentScreen } from "@point_of_sale/app/screens/payment_screen/payment_screen";
 import { PosDataPlugin } from "@point_of_sale/app/plugins/pos_data_plugin";
+
+// Floor plan: a reservation not checked in yet shows on its table from 1 hour before its time.
+export const BOOKING_FLOOR_LEAD_MS = 60 * 60 * 1000;
+// Refresh rate of the floor-plan reservation clock (late minutes, display window).
+const BOOKING_FLOOR_CLOCK_MS = 30 * 1000;
 
 // Guard against TypeError in pos_loyalty sanitizeData when order.lines is undefined
 patch(PosDataPlugin.prototype, {
@@ -139,29 +146,45 @@ patch(RestaurantTable.prototype, {
         return super.getOrders();
     },
 
-    getActiveBookings() {
+    /**
+     * Bookings shown on this table in the floor plan.
+     * - Checked-in bookings: today's (unchanged).
+     * - Not checked in yet: only from 1 hour before the reservation time
+     *   (BOOKING_FLOOR_LEAD_MS), then until the reservation ends (or the end of
+     *   its day), so a late guest stays visible. This is a floor-plan display rule
+     *   only: the booking records, the Booking screen and availability are unaffected.
+     * @param {number} [nowMs] current time (ms); the floor plan passes its live clock
+     */
+    getActiveBookings(nowMs = Date.now()) {
         if (!this.models["appointment.booking"]) {
             return [];
         }
-        const todayStr = luxon.DateTime.now().toFormat("yyyy-MM-dd");
+        const todayStr = luxon.DateTime.fromMillis(nowMs).toFormat("yyyy-MM-dd");
         return this.models["appointment.booking"].filter(b => {
             if (!b || !["confirmed", "checked_in"].includes(b.state)) {
-                return false;
-            }
-            // Strictly ONLY bookings for TODAY are active on the POS floor plan
-            const bDate = b.startDateStr;
-            if (!bDate || bDate !== todayStr) {
                 return false;
             }
             const tableIds = Array.isArray(b.table_ids)
                 ? b.table_ids.map(t => (typeof t === "object" && t ? t.id : t))
                 : [];
-            return tableIds.includes(this.id);
+            if (!tableIds.includes(this.id)) {
+                return false;
+            }
+            const bDate = b.startDateStr;
+            if (b.state === "checked_in" || !b.startTimestamp) {
+                // Strictly ONLY bookings for TODAY are active on the POS floor plan
+                return Boolean(bDate) && bDate === todayStr;
+            }
+            if (b.startTimestamp - nowMs > BOOKING_FLOOR_LEAD_MS) {
+                return false;
+            }
+            const endMs = b.endTimestamp || b.startTimestamp + (parseFloat(b.duration) || 2) * 3600000;
+            return bDate === todayStr || endMs > nowMs;
         });
     },
 
-    getUpcomingBooking() {
-        const bookings = this.getActiveBookings();
+    getUpcomingBooking(nowMs = Date.now()) {
+        const bookings = this.getActiveBookings(nowMs);
         if (!bookings.length) {
             return null;
         }
@@ -171,11 +194,59 @@ patch(RestaurantTable.prototype, {
             return checkedIn;
         }
         return bookings.sort((a, b) => ((a.startTimestamp || 0) - (b.startTimestamp || 0)))[0];
-    }
+    },
+
+    /**
+     * Whole minutes a not-checked-in reservation is past its scheduled time (0 when
+     * not late). Display only: the booking status is never changed from here.
+     */
+    getBookingLateMinutes(booking, nowMs = Date.now()) {
+        if (!booking || booking.state !== "confirmed" || !booking.startTimestamp) {
+            return 0;
+        }
+        return Math.max(0, Math.floor((nowMs - booking.startTimestamp) / 60000));
+    },
 });
 
-// Fix upstream Odoo bug where window resize triggers ensureBoardFits when containerRef is null/unmounted
+/** Lateness in the same format as Odoo's table timer: 53', 1h05', 2h. */
+export function formatBookingLateness(minutes) {
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    if (!h) {
+        return _t("%s'", m);
+    }
+    return m ? _t("%sh%s'", h, String(m).padStart(2, "0")) : _t("%sh", h);
+}
+
+// Floor plan: live reservation clock + badge helpers, and a fix for an upstream Odoo bug
+// where window resize triggers ensureBoardFits when containerRef is null/unmounted.
 patch(FloorPlan.prototype, {
+    setup() {
+        super.setup(...arguments);
+        // Live clock of the reservation badges (late indicator, 1-hour display window).
+        this.bookingClock = proxy({ nowMs: Date.now() });
+        const bookingClockTimer = setInterval(() => {
+            this.bookingClock.nowMs = Date.now();
+        }, BOOKING_FLOOR_CLOCK_MS);
+        onWillUnmount(() => clearInterval(bookingClockTimer));
+    },
+
+    /** Reservation shown on a table (re-evaluated by the live clock). */
+    getFloorBooking(table) {
+        return table.getUpcomingBooking ? table.getUpcomingBooking(this.bookingClock?.nowMs || Date.now()) : null;
+    },
+
+    getFloorBookingLateLabel(table, booking) {
+        const minutes = table.getBookingLateMinutes(booking, this.bookingClock?.nowMs || Date.now());
+        return minutes > 0 ? formatBookingLateness(minutes) : "";
+    },
+
+    /** Reservation time as Odoo shows it under a table: 11:00am. */
+    getFloorBookingTime(booking) {
+        const dt = booking._parseDt ? booking._parseDt(booking.start_datetime) : null;
+        return dt ? dt.toFormat("h:mma").toLowerCase() : booking.startTimeStr;
+    },
+
     ensureBoardFits() {
         const scrollContainer = this.containerRef?.();
         if (!this.selectedFloor || this.isKanban || !scrollContainer || !this.canvasRef?.()) {

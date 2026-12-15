@@ -144,9 +144,8 @@ class PosAppointmentController(AppointmentController):
             return pytz.timezone('Asia/Calcutta')
 
     def _get_wish_prefill_context(self, appointment_type, kwargs):
-        """Guest details of a previous celebration booking, when the page is
-        opened from a yearly wish link (``wish_ref`` + ``wish_token``).
-        The link is remembered in the session so calendar navigation keeps it."""
+        """Celebration wish prefill disabled."""
+        return {}
         wish_ref = kwargs.get('wish_ref')
         wish_token = kwargs.get('wish_token')
         stored = request.session.get(self._WISH_SESSION_KEY) or {}
@@ -201,7 +200,7 @@ class PosAppointmentController(AppointmentController):
     @http.route()
     def appointment_preview(self, appointment_type=None, appointment_type_id=None, **kwargs):
         if not appointment_type and appointment_type_id:
-            appointment_type = request.env['appointment.type'].sudo().browse(appointment_type_id).exists()
+            appointment_type = request.env['appointment.type'].sudo().browse(appointment_type_id).exists()
         wish_prefill = self._get_wish_prefill_context(appointment_type, kwargs) if appointment_type else {}
         if wish_prefill and not kwargs.get('party_size') and wish_prefill.get('party_size'):
             kwargs['party_size'] = str(wish_prefill['party_size'])
@@ -219,7 +218,7 @@ class PosAppointmentController(AppointmentController):
         return res
 
     @http.route(['/appointment/<model("appointment.type"):appointment_type>/info'], type='http', auth='public', website=True, methods=['GET', 'POST'])
-    def appointment_info(self, appointment_type, **kwargs):
+    def appointment_info(self, appointment_type, **kwargs):
         res = super().appointment_info(appointment_type, **kwargs)
         if hasattr(res, 'qcontext'):
             wish_prefill = self._get_wish_prefill_context(appointment_type, kwargs) if appointment_type.sudo().is_event_booking else {}
@@ -260,7 +259,7 @@ class PosAppointmentController(AppointmentController):
             if exclude_ids:
                 food_domain.append(('id', 'not in', exclude_ids))
 
-            prefood_enabled = appointment_type.sudo()._hudson_prefood_allowed()
+            prefood_enabled = False
             res.qcontext['prefood_enabled'] = prefood_enabled
             if prefood_enabled:
                 food_products = request.env['product.product'].sudo().search(food_domain, order='sequence, name asc', limit=500)
@@ -516,6 +515,9 @@ class PosAppointmentController(AppointmentController):
             for r_id, conflict_ids in conflicts_by_resource.items():
                 bookings_by_resource[r_id] = all_bookings.filtered(
                     lambda b, ids=conflict_ids: bool(set(b.resource_ids.ids) & ids))
+            # Tables occupied right now by walk-in guests (open POS orders) are not offered.
+            walkin_res_ids = BookingModel._hudson_walkin_occupied_resource_ids(
+                start_dt_utc, end_dt_utc, company_id=company.id if company else None)
 
             # Best fit: the free resource leaving the fewest empty seats; a
             # resource combined with its linked resources only when no single
@@ -523,6 +525,8 @@ class PosAppointmentController(AppointmentController):
             single_candidates = []
             linked_candidates = []
             for position, resource in enumerate(resources_to_check):
+                if walkin_res_ids & conflicts_by_resource.get(resource.id, {resource.id}):
+                    continue
                 resource_bookings = bookings_by_resource.get(resource.id, BookingModel)
                 r_avail = not appointment_type.sudo()._period_overlaps(
                     start_dt_utc, end_dt_utc, periods_by_resource.get(resource.id, []))
@@ -692,7 +696,7 @@ class PosAppointmentController(AppointmentController):
 
     @http.route(['/appointment/<model("appointment.type"):appointment_type>/submit'], type='http', auth='public', website=True, methods=['POST'])
     def appointment_submit(self, appointment_type, **kwargs):
-        import re
+        import re
         if not appointment_type.sudo()._hudson_prefood_allowed():
             # Pre-Food is disabled for this type: ignore any food lines or special notes that were posted.
             kwargs = {k: v for k, v in kwargs.items()

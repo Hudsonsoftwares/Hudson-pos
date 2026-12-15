@@ -1,7 +1,11 @@
-// Booked status: brown / warm tan everywhere (gantt blocks, popover, badges, filters).
-$o-bk-booked: #d2a679;
-$o-bk-booked-light: #f3e4d3;
-$o-bk-booked-text: #3b2410; // contrast 8:1 on $o-bk-booked
+// Booked status: light blue everywhere (gantt blocks, popover, badges, filters).
+// Brown is reserved for the live walk-in occupancy of a table ($o-bk-occupied).
+$o-bk-booked: #a6c6ec;
+$o-bk-booked-light: #e3eefa;
+$o-bk-booked-text: #0b2a4a; // contrast > 8:1 on $o-bk-booked
+// Table occupied by a walk-in guest (open POS order without booking).
+$o-bk-occupied: #b8a3b4;
+$o-bk-occupied-tooltip: #6b4f65;
 
 /* Odoo Enterprise Style Booking Screen: Gantt, List, Kanban & Calendar Views */
 
@@ -1198,6 +1202,41 @@ $o-gantt-resource-width: 280px;
 }
 
 /* Occupied time of a table (brown): a separate layer, never a booking record */
+.pos-gantt-occupied {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 3;
+    background-color: $o-bk-occupied;
+    cursor: not-allowed;
+
+    // Brown hover tooltip: "This table is currently occupied"
+    &::after {
+        content: attr(data-tooltip);
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        padding: 4px 10px;
+        border-radius: 4px;
+        background-color: $o-bk-occupied-tooltip;
+        color: #ffffff;
+        font-size: 0.85rem;
+        white-space: nowrap;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+        pointer-events: none;
+        opacity: 0;
+        visibility: hidden;
+        transition: opacity 0.12s ease;
+    }
+    &:hover {
+        z-index: 12;
+        &::after {
+            opacity: 1;
+            visibility: visible;
+        }
+    }
+}
 
 .pos-gantt-selection {
     position: absolute;
@@ -1581,4 +1620,26 @@ $o-gantt-resource-width: 280px;
         padding-top: 0.25rem;
         padding-bottom: 0.25rem;
     }
+}
+
+// ===== Floor plan reservation (Odoo style): small card under the table =====
+.o_fp_table .o_bk_floor_card {
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    margin-top: 0.25rem;
+    max-width: 9rem;
+    white-space: nowrap;
+    font-size: 0.75rem;
+    font-weight: normal;
+    color: #374151;
+    background-color: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    z-index: 2;
+}
+// List (kanban) floor layout: keep the card inside the table tile.
+.floor-kanban .o_fp_table .o_bk_floor_card {
+    top: auto;
+    bottom: 0.25rem;
+    margin-top: 0;
 }

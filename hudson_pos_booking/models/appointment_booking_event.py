@@ -478,7 +478,8 @@ class AppointmentBookingEvent(models.Model):
 
     @api.model
     def _cron_send_celebration_wishes(self, reference_date=None):
-        """Daily job to send next-year pre-celebration invites (T-N days) and/or Special Day wishes."""
+        """Celebration wishes feature disabled; return empty stats without sending."""
+        return {'advance_sent': 0, 'day_sent': 0}
         explicit_ref_date = fields.Date.to_date(reference_date) if reference_date else False
         now_utc = fields.Datetime.now()
         bookings = self.sudo().search([

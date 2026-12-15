@@ -9,6 +9,11 @@ from odoo.exceptions import ValidationError
 # Minutes after a booking ends before the no-show cron marks it as No-Show.
 NO_SHOW_GRACE_MINUTES = 15
 
+# Walk-in occupancy check: booking states that may not be placed on an occupied
+# table, and the booking fields whose change triggers the check.
+WALKIN_CHECK_STATES = ('confirmed', 'pending_payment')
+WALKIN_CHECK_FIELDS = {'start_datetime', 'end_datetime', 'resource_ids', 'table_ids'}
+
 class AppointmentBooking(models.Model):
     _name = 'appointment.booking'
     _inherit = ['appointment.booking', 'pos.load.mixin']
@@ -569,15 +574,75 @@ class AppointmentBooking(models.Model):
             'food_order_details': self.food_order_details or [],
         }
 
+    # ------------------------------------------------------------------
+    # Walk-in occupancy: a table occupied by a walk-in guest (open POS order
+    # without booking) cannot be booked while it is occupied, from the POS,
+    # the backend or the website. Checked when a booking is created or its
+    # time / table changes; state changes alone (payment, check-in, no-show)
+    # are never refused. Checked-in bookings are skipped (the guest is seated).
+    # ------------------------------------------------------------------
+    def _hudson_booking_tables(self):
+        self.ensure_one()
+        tables = self.table_ids
+        if not tables and self.resource_ids:
+            tables = self.env['restaurant.table'].sudo().search([
+                ('appointment_resource_id', 'in', self.resource_ids.ids)
+            ])
+        return tables
+
+    def _hudson_check_walkin_occupancy(self):
+        if self.env.context.get('hudson_skip_walkin_check'):
+            return
+        PosOrder = self.env['pos.order'].sudo()
+        occupancy_by_company = {}
+        for booking in self:
+            if booking.state not in WALKIN_CHECK_STATES or not booking.start_datetime or not booking.end_datetime:
+                continue
+            tables = booking._hudson_booking_tables()
+            if not tables:
+                continue
+            company_id = booking.company_id.id or False
+            if company_id not in occupancy_by_company:
+                occupancy_by_company[company_id] = PosOrder._hudson_walkin_occupancy(company_id=company_id)
+            if not occupancy_by_company[company_id]:
+                continue
+            blocked = tables.get_merged_and_linked_tables()
+            for occ in occupancy_by_company[company_id]:
+                if not (occ['tables'] & blocked):
+                    continue
+                if occ['start'] < booking.end_datetime and occ['end'] > booking.start_datetime:
+                    tz = booking._get_booking_timezone()
+                    local = lambda dt: pytz.UTC.localize(dt).astimezone(tz).strftime('%H:%M')
+                    raise ValidationError(_(
+                        "Table %(table)s is currently occupied by a walk-in guest (seated since %(start)s, "
+                        "expected to be free around %(end)s). Please select a different table or time slot."
+                    ) % {
+                        'table': ', '.join((occ['tables'] & blocked).mapped('display_name')),
+                        'start': local(occ['start']),
+                        'end': local(occ['end']),
+                    })
+
+    @api.model
+    def _hudson_walkin_occupied_resource_ids(self, start_utc, end_utc, company_id=None):
+        """Appointment resources of tables occupied by walk-in guests during [start_utc, end_utc)."""
+        res_ids = set()
+        for occ in self.env['pos.order'].sudo()._hudson_walkin_occupancy(company_id=company_id):
+            if occ['start'] < end_utc and occ['end'] > start_utc:
+                res_ids |= set(occ['tables'].mapped('appointment_resource_id').ids)
+        return res_ids
+
     @api.model_create_multi
     def create(self, vals_list):
         bookings = super().create(vals_list)
+        bookings._hudson_check_walkin_occupancy()
         for booking in bookings:
             booking._notify_pos_floor()
         return bookings
 
     def write(self, vals):
         res = super().write(vals)
+        if set(vals.keys()) & WALKIN_CHECK_FIELDS:
+            self._hudson_check_walkin_occupancy()
         floor_trigger_fields = {
             'state', 'table_ids', 'resource_ids', 'start_datetime', 'end_datetime',
             'party_size', 'customer_name', 'customer_phone', 'customer_email',

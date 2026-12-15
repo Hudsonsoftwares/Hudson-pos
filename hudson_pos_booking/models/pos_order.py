@@ -5,6 +5,7 @@ import base64
 import io
 import logging
 import qrcode
+from datetime import timedelta
 from odoo import api, fields, models
 
 _logger = logging.getLogger(__name__)
@@ -42,6 +43,56 @@ class PosOrder(models.Model):
             merged |= children
             frontier = children
         return merged
+
+    # ------------------------------------------------------------------
+    # Walk-in occupancy: a table with an open POS order that is not linked to a
+    # booking (a walk-in guest) is occupied from the order's start until the
+    # expected end (start + the table's booking duration), and at least for the
+    # next WALKIN_MIN_REMAINING_MINUTES while the guest is still seated.
+    # ------------------------------------------------------------------
+    WALKIN_MIN_REMAINING_MINUTES = 15
+
+    @api.model
+    def _hudson_walkin_order_domain(self, company_id=None):
+        domain = [
+            ('state', '=', 'draft'),
+            ('table_id', '!=', False),
+            ('booking_id', '=', False),
+            ('session_id.state', '!=', 'closed'),
+            '|', ('lines', '!=', False), ('customer_count', '>', 0),
+        ]
+        if 'is_refund' in self._fields:
+            domain.append(('is_refund', '=', False))
+        if company_id:
+            domain.append(('company_id', '=', company_id))
+        return domain
+
+    def _hudson_walkin_duration_hours(self):
+        self.ensure_one()
+        config = self.config_id
+        appointment_type = config._pos_booking_table_type(self.table_id) if config else False
+        duration = appointment_type.appointment_duration if appointment_type else 0
+        return float(duration) if duration and duration > 0 else 2.0
+
+    @api.model
+    def _hudson_walkin_occupancy(self, company_id=None):
+        """Walk-in occupancy of tables: list of dicts with ``order``, ``tables`` (the
+        order's table and the tables merged with it), ``start`` and ``end`` (UTC naive)."""
+        now = fields.Datetime.now()
+        occupancy = []
+        for order in self.sudo().search(self._hudson_walkin_order_domain(company_id)):
+            start = order.date_order or now
+            end = max(
+                start + timedelta(hours=order._hudson_walkin_duration_hours()),
+                now + timedelta(minutes=self.WALKIN_MIN_REMAINING_MINUTES),
+            )
+            occupancy.append({
+                'order': order,
+                'tables': self._get_physically_merged_tables(order.table_id),
+                'start': start,
+                'end': end,
+            })
+        return occupancy
 
     @api.model
     def _search_checked_in_bookings_on_tables(self, tables, company_id=None, order_dt=None):

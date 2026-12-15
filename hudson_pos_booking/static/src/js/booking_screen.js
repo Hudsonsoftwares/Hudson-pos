@@ -20,7 +20,6 @@ const BOOKING_FILTERS = [
     { key: "afternoon", group: 2, label: _t("Afternoon"), match: (b) => bookingStartHour(b) >= 12 && bookingStartHour(b) < 18 },
     { key: "evening", group: 2, label: _t("Evening"), match: (b) => bookingStartHour(b) >= 18 },
     { key: "my_bookings", group: 3, label: _t("My Bookings"), match: (b, uid) => !!uid && b.pos_responsible_id === uid },
-    { key: "prepaid", group: 4, label: _t("Prepaid Food"), match: (b) => !!(b.has_food_order || b.food_order_total > 0) },
 ];
 
 /** Ids of the tables of a booking (table_ids may hold records or ids). */
@@ -111,6 +110,8 @@ const GANTT_DRAG_THRESHOLD_PX = 6;
 // Statuses a booking can be moved / resized in (the server applies the same rule).
 const GANTT_MOVABLE_STATES = ["confirmed", "booked", "pending_payment", "checked_in"];
 // Statuses counted by the gantt Total row (No Show and cancelled bookings are excluded).
+// Booking states that may not be placed on a table occupied by a walk-in guest (server: WALKIN_CHECK_STATES).
+const WALKIN_CHECK_STATES = ["confirmed", "booked", "pending_payment"];
 const GANTT_TOTAL_STATES = ["confirmed", "booked", "pending_payment", "checked_in", "checked_out"];
 
 const BOOKING_MEASURES = [
@@ -488,6 +489,14 @@ export class BookingScreen extends Component {
         if (this._ganttViewingToday) {
             visible.add(Math.floor(this.state.currentTimeHourFraction));
         }
+        const { start: dayStart, end: dayEnd } = this.ganttDayBounds;
+        for (const occ of this.tableOccupancy) {
+            if (!(occ.startTimestamp < dayEnd && occ.endTimestamp > dayStart)) continue;
+            const span = this._ganttSpan(occ);
+            for (let h = Math.floor(span.from); h < Math.min(Math.ceil(span.to), 24); h++) {
+                visible.add(h);
+            }
+        }
         const showAll = visible.size === 0;
         const currentHour = this._ganttViewingToday ? Math.floor(this.state.currentTimeHourFraction) : -1;
         const columns = [];
@@ -748,6 +757,69 @@ export class BookingScreen extends Component {
     }
 
     // ==========================================
+    // Walk-in occupancy (live from the POS): a table with an open order that is not
+    // linked to a booking is occupied from the order's start until its expected end
+    // (start + the table's booking duration), and at least for the next 15 minutes
+    // while the guest is still seated. Same rule as the server check
+    // (pos.order._hudson_walkin_occupancy), which refuses bookings on such tables.
+    // ==========================================
+    get tableOccupancy() {
+        // Read so the occupancy end is re-evaluated by the minute timer.
+        void this.state.currentTimeHourFraction;
+        const nowMs = luxon.DateTime.now().toMillis();
+        const model = this.pos.models?.["pos.order"];
+        const orders = model ? (typeof model.getAll === "function" ? model.getAll() : [...model]) : [];
+        const occupancy = [];
+        for (const o of orders) {
+            if (!o || o.finalized || (o.state && o.state !== "draft") || o.isRefund || o.is_refund) continue;
+            const tableId = typeof o.table_id === "object" && o.table_id ? o.table_id.id : o.table_id;
+            if (!tableId || o.booking_id) continue;
+            if (!(o.lines?.length > 0) && !(parseInt(o.customer_count) > 0)) continue;
+            const d = o.date_order;
+            let startMs = nowMs;
+            if (d && typeof d.toMillis === "function") {
+                startMs = d.toMillis();
+            } else if (typeof d === "string") {
+                const parsed = luxon.DateTime.fromSQL(d, { zone: "utc" });
+                if (parsed.isValid) startMs = parsed.toMillis();
+            }
+            const typeId = this.getTableOwnerAppointmentTypeId(tableId) || this.defaultAppointmentTypeId;
+            const durationMs = this.getTypeDurationHours(typeId) * 3600000;
+            occupancy.push({
+                key: o.uuid || o.id,
+                tableIds: this.getRelatedTableIds(tableId),
+                startTimestamp: startMs,
+                endTimestamp: Math.max(startMs + durationMs, nowMs + 15 * 60000),
+                party_size: parseInt(o.customer_count) || 0,
+            });
+        }
+        return occupancy;
+    }
+
+    /** Walk-in occupancy of a table (or a table merged with it) overlapping [startMs, endMs). */
+    _tableOccupancyIn(tableIds, startMs, endMs) {
+        const ids = new Set(tableIds);
+        return this.tableOccupancy.filter(
+            (occ) => occ.startTimestamp < endMs && occ.endTimestamp > startMs && occ.tableIds.some((id) => ids.has(id))
+        );
+    }
+
+    /** Brown blocks of the time a gantt row's table is occupied by a walk-in guest. */
+    getGanttOccupiedBlocks(tableId) {
+        if (!tableId) return [];
+        const { start, end } = this.ganttDayBounds;
+        const layout = this.ganttLayout;
+        return this._tableOccupancyIn([tableId], start, end).map((occ) => {
+            const span = this._ganttSpan(occ);
+            return {
+                key: occ.key,
+                style: this._ganttSpanStyle(span.from, span.to, layout),
+                tooltip: _t("This table is currently occupied"),
+            };
+        });
+    }
+
+    // ==========================================
     // Gantt: bookings of the displayed day, occupancy shading, pointer drag
     // (create by selecting a range, reschedule by moving a card), details popover
     // ==========================================
@@ -875,7 +947,8 @@ export class BookingScreen extends Component {
                 const hits = spans.filter((sp) => sp.from < col.to && sp.to > col.from);
                 return { col, count: hits.length, guests: hits.reduce((sum, sp) => sum + sp.guests, 0) };
             }).filter((c) => c.count);
-            const maxCount = Math.max(1, ...perColumn.map((c) => c.count));
+            // Bars are sized and labelled by guests (covers), not by number of bookings.
+            const maxGuests = Math.max(1, ...perColumn.map((c) => c.guests));
             return perColumn.map(({ col, count, guests }) => ({
                 key: col.key,
                 from: col.from,
@@ -883,7 +956,7 @@ export class BookingScreen extends Component {
                 count,
                 guests,
                 title: `${col.title}: ${count} booking(s), ${guests} guest(s)`,
-                style: `${this._ganttSpanStyle(col.from, col.to, layout)} height: ${Math.round((count / maxCount) * 100)}%;`,
+                style: `${this._ganttSpanStyle(col.from, col.to, layout)} height: ${Math.round((guests / maxGuests) * 100)}%;`,
             }));
         }
         const points = [...new Set(spans.flatMap((sp) => [sp.from, sp.to]))].sort((a, b) => a - b);
@@ -894,14 +967,14 @@ export class BookingScreen extends Component {
             if (!hits.length) continue;
             const guests = hits.reduce((sum, sp) => sum + sp.guests, 0);
             const last = segments[segments.length - 1];
-            if (last && last.to === from && last.count === hits.length) {
+            if (last && last.to === from && last.guests === guests) {
                 last.to = to;
-                last.guests = Math.max(last.guests, guests);
+                last.count = Math.max(last.count, hits.length);
             } else {
                 segments.push({ from, to, count: hits.length, guests });
             }
         }
-        const max = Math.max(1, ...segments.map((sg) => sg.count));
+        const max = Math.max(1, ...segments.map((sg) => sg.guests));
         const clock = (h) => this._formatClock(start + h * 3600000);
         return segments.map((sg) => ({
             key: `${sg.from}-${sg.to}`,
@@ -909,8 +982,8 @@ export class BookingScreen extends Component {
             to: sg.to,
             count: sg.count,
             guests: sg.guests,
-            title: `${clock(sg.from)} - ${clock(sg.to)}: ${sg.count} booking(s)`,
-            style: `${this._ganttSpanStyle(sg.from, sg.to, layout)} height: ${Math.round((sg.count / max) * 100)}%;`,
+            title: `${clock(sg.from)} - ${clock(sg.to)}: ${sg.guests} guest(s), ${sg.count} booking(s)`,
+            style: `${this._ganttSpanStyle(sg.from, sg.to, layout)} height: ${Math.round((sg.guests / max) * 100)}%;`,
         }));
     }
     /** Number of bookings shown by the current view (the badge in the control panel). */
@@ -992,7 +1065,7 @@ export class BookingScreen extends Component {
     /** Drag on an empty part of a row: select a time range, then open the create form. */
     onGanttTrackPointerDown(ev, table) {
         if (ev.button !== undefined && ev.button !== 0) return;
-        if (ev.target.closest(".pos-gantt-pill, .pos-gantt-fold-slot, .pos-gantt-resize-handle, .pos-gantt-ghost")) return;
+        if (ev.target.closest(".pos-gantt-pill, .pos-gantt-fold-slot, .pos-gantt-resize-handle, .pos-gantt-ghost, .pos-gantt-occupied")) return;
         const track = ev.currentTarget;
         const rowKey = table ? table.id : 0;
         const anchor = this._ganttFractionFromClientX(track, ev.clientX);
@@ -1232,6 +1305,15 @@ export class BookingScreen extends Component {
                 end: this._formatClock(this._bookingEndMillis(conflict)),
                 guest: conflict.customerDisplayName,
             });
+        }
+        if (WALKIN_CHECK_STATES.includes(booking.state) && targetTableIds.length) {
+            const occupied = this._tableOccupancyIn([...blocked], startMs, endMs)[0];
+            if (occupied) {
+                return _t("This table is currently occupied by a walk-in guest (seated since %(start)s, expected to be free around %(end)s).", {
+                    start: this._formatClock(occupied.startTimestamp),
+                    end: this._formatClock(occupied.endTimestamp),
+                });
+            }
         }
         if (rowChanged && drag.rowKey) {
             const tables = this.activeTables.filter((t) => blocked.has(t.id));
@@ -2950,7 +3032,7 @@ export class BookingScreen extends Component {
         if (!range || !tableId) return [];
         const related = this.getRelatedTableIds(tableId);
         const editingId = this.state.editingBookingId;
-        return this.allBookings.filter(
+        const conflicts = this.allBookings.filter(
             (b) =>
                 b.id !== editingId &&
                 this._occupyingStates.includes(b.state) &&
@@ -2959,6 +3041,13 @@ export class BookingScreen extends Component {
                 this._bookingEndMillis(b) > range[0] &&
                 this._bookingTableIds(b).some((id) => related.includes(id))
         );
+        // Walk-in guests (open POS orders) block new Booked bookings, not Checked-In ones.
+        if (WALKIN_CHECK_STATES.includes(this.state.newBooking.state || "confirmed")) {
+            for (const occ of this._tableOccupancyIn(related, range[0], range[1])) {
+                conflicts.push({ ...occ, id: `occ-${occ.key}`, isOccupancy: true });
+            }
+        }
+        return conflicts;
     }
 
     // ---- Table field of the booking dialog (Odoo-style tag + autocomplete) ----
@@ -2972,7 +3061,9 @@ export class BookingScreen extends Component {
             .map((tbl) => ({
                 table: tbl,
                 busy: this._modalTableConflicts(tbl.id)
-                    .map((b) => `${fmt(b.startTimestamp)} - ${fmt(this._bookingEndMillis(b))} \u00b7 ${parseInt(b.party_size) || 0}p`)
+                    .map((b) => b.isOccupancy
+                        ? _t("Occupied (walk-in) until ~%s", fmt(b.endTimestamp))
+                        : `${fmt(b.startTimestamp)} - ${fmt(this._bookingEndMillis(b))} \u00b7 ${parseInt(b.party_size) || 0}p`)
                     .join(", "),
             }));
         const limit = this.state.tablePicker.showAll ? options.length : 8;
