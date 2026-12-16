@@ -211,3 +211,30 @@ class TestWalkinOccupancy(TransactionCase):
         occ = self.env['pos.order']._hudson_walkin_occupancy(company_id=self.pos_config.company_id.id)
         self.assertFalse([o for o in occ if o['order'] == order],
                          "The reservation guest's order is not walk-in occupancy")
+
+    # ------------------------------------------------------------------ only the table that is really occupied
+    def test_linked_table_walkin_does_not_block(self):
+        """A walk-in guest on a table that is only linked (combinable) to the booked table,
+        not merged with it, does not block the booked table."""
+        self.res_1.linked_resource_ids = [(6, 0, [self.res_2.id])]
+        self._sync_order(self.table_2)
+        with self.assertRaisesRegex(ValidationError, 'walk-in'):
+            self._create_booking(self.res_2, self._now())
+        self.assertTrue(self._create_booking(self.res_1, self._now()),
+                        "The guest sits at the linked table only: the booked table is free")
+        self.assertTrue(self.env['pos.config'].pos_create_booking(self.pos_config.id, {
+            'customer_name': 'Linked Guest', 'customer_phone': '+15550003333', 'party_size': 2,
+            'table_id': self.table_1.id,
+            'start_datetime': fields.Datetime.to_string(self._now() + timedelta(hours=2)),
+            'duration': 0.5,
+        }))
+
+    def test_walkin_does_not_block_time_already_passed(self):
+        """An order left open since an earlier day blocks the table from now until it is
+        expected to be free, not the hours that have already passed."""
+        order = self._sync_order(self.table_1)
+        order.date_order = self._now() - timedelta(days=1)
+        self.assertTrue(self._create_booking(self.res_1, self._now() - timedelta(hours=3), hours=0.5),
+                        "A time that has already passed is not occupied by the open order")
+        with self.assertRaisesRegex(ValidationError, 'walk-in'):
+            self._create_booking(self.res_1, self._now())

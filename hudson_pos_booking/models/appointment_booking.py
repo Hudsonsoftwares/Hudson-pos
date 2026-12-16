@@ -606,11 +606,18 @@ class AppointmentBooking(models.Model):
                 occupancy_by_company[company_id] = PosOrder._hudson_walkin_occupancy(company_id=company_id)
             if not occupancy_by_company[company_id]:
                 continue
-            blocked = tables.get_merged_and_linked_tables()
+            # Only the booked tables and the tables physically merged with them: a guest at
+            # a table that is merely linked (combinable) does not occupy the booked table.
+            blocked = self.env['restaurant.table'].sudo().browse()
+            for table in tables:
+                blocked |= PosOrder._get_physically_merged_tables(table)
+            # A walk-in guest occupies the table from now on, never the time already passed
+            # (an order left open since earlier must not block earlier hours).
+            now = fields.Datetime.now()
             for occ in occupancy_by_company[company_id]:
                 if not (occ['tables'] & blocked):
                     continue
-                if occ['start'] < booking.end_datetime and occ['end'] > booking.start_datetime:
+                if max(occ['start'], now) < booking.end_datetime and occ['end'] > booking.start_datetime:
                     tz = booking._get_booking_timezone()
                     local = lambda dt: pytz.UTC.localize(dt).astimezone(tz).strftime('%H:%M')
                     raise ValidationError(_(
@@ -626,8 +633,9 @@ class AppointmentBooking(models.Model):
     def _hudson_walkin_occupied_resource_ids(self, start_utc, end_utc, company_id=None):
         """Appointment resources of tables occupied by walk-in guests during [start_utc, end_utc)."""
         res_ids = set()
+        now = fields.Datetime.now()
         for occ in self.env['pos.order'].sudo()._hudson_walkin_occupancy(company_id=company_id):
-            if occ['start'] < end_utc and occ['end'] > start_utc:
+            if max(occ['start'], now) < end_utc and occ['end'] > start_utc:
                 res_ids |= set(occ['tables'].mapped('appointment_resource_id').ids)
         return res_ids
 

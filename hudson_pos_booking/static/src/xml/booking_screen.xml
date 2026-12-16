@@ -6,26 +6,53 @@
         </div>
     </t>
 
-    <!-- Start -> End of the booking dialog (Odoo's date range picker) -->
+    <!-- Start -> End of the booking dialogs, like Odoo's date range field: the date being
+         edited is an input (full date and time), the other one a short label; clicking a
+         label makes it the edited date and opens the picker on it. -->
     <t t-name="hudson_pos_booking.BookingDateRangeInput">
-        <div class="o_bk_daterange d-flex align-items-center flex-grow-1 gap-2 flex-wrap">
-            <input type="text"
-                   t-ref="this.startRef"
-                   class="o_bk_input o_bk_input_auto o_datetime_input cursor-pointer user-select-none"
-                   style="field-sizing: content;"
-                   autocomplete="off"
-                   inputmode="none"/>
-            <i class="oi text-muted mx-1" data-icon="arrow_forward"/>
-            <button type="button" class="o_bk_input o_bk_input_auto o_bk_daterange_end text-start bg-transparent cursor-pointer"
-                    title="Change the end date and time"
-                    t-on-click="() => this.openEnd()" t-out="this.endLabel"/>
+        <div class="o_bk_daterange d-flex align-items-center flex-grow-1 gap-2" t-ref="this.rootRef">
+            <!-- Start -->
+            <t t-if="this.ui.activeInput !== 'start' and this.values[0]">
+                <button type="button" t-ref="this.startRef" data-field="start"
+                        class="o_bk_input o_bk_input_auto o_daterange_start text-start bg-transparent cursor-pointer"
+                        t-on-focus="() => this.ui.activeInput = 'start'"
+                        t-on-pointerdown="() => this.openPickerOnNextPatch = true"
+                        t-out="this.getLabel(0)"/>
+            </t>
+            <t t-else="">
+                <input type="text" t-ref="this.startRef" data-field="start"
+                       class="o_bk_input o_bk_input_auto o_datetime_input cursor-pointer user-select-none"
+                       style="field-sizing: content;"
+                       autocomplete="off" inputmode="none"
+                       t-on-focus="() => this.ui.activeInput = 'start'"
+                       t-on-blur="() => this.onInputBlured()"/>
+            </t>
+            <i class="oi text-muted mx-1" data-icon="arrow_forward" aria-label="Arrow icon" title="Arrow"/>
+            <!-- End -->
+            <t t-if="this.ui.activeInput !== 'end' and this.values[1]">
+                <button type="button" t-ref="this.endRef" data-field="end"
+                        class="o_bk_input o_bk_input_auto o_daterange_end text-start bg-transparent cursor-pointer"
+                        title="Change the end date and time"
+                        t-on-focus="() => this.ui.activeInput = 'end'"
+                        t-on-pointerdown="() => this.openPickerOnNextPatch = true"
+                        t-out="this.getLabel(1)"/>
+            </t>
+            <t t-else="">
+                <input type="text" t-ref="this.endRef" data-field="end"
+                       class="o_bk_input o_bk_input_auto o_datetime_input cursor-pointer user-select-none"
+                       style="field-sizing: content;"
+                       autocomplete="off" inputmode="none"
+                       t-on-focus="() => this.ui.activeInput = 'end'"
+                       t-on-blur="() => this.onInputBlured()"/>
+            </t>
         </div>
     </t>
 
     <!-- Layers of one gantt row: hour slots, closed hours (grey), occupied time (brown),
          drag selection, booking cards, and the ghost of a card being moved. -->
     <t t-name="hudson_pos_booking.GanttTrackLayers">
-        <t t-foreach="this.ganttLayout.columns" t-as="col" t-key="col.key">
+        <!-- rowLayout / rowOcc / rowSel: computed once per draw by the gantt (see BookingScreen) -->
+        <t t-foreach="rowLayout.columns" t-as="col" t-key="col.key">
             <div t-if="col.type === 'hour'" class="pos-gantt-slot"
                  t-att-title="rowTable ? 'Drag to book Table ' + (rowTable.table_number || rowTable.name) : 'Drag to book'"/>
             <div t-elif="col.type === 'cell'" class="pos-gantt-slot pos-gantt-cell-slot"
@@ -36,21 +63,20 @@
                  t-attf-style="width: {{ this.foldWidth }}px;"
                  t-on-click="() => this.toggleGanttFold(col)"/>
         </t>
-        <t t-foreach="this.getGanttClosedBlocks(rowKey)" t-as="block" t-key="block.key">
+        <t t-foreach="this.getGanttClosedBlocks(rowKey, rowLayout)" t-as="block" t-key="block.key">
             <div class="pos-gantt-closed" t-att-style="block.style"/>
         </t>
-        <t t-foreach="this.getGanttOccupiedBlocks(rowKey)" t-as="occ" t-key="occ.key">
+        <t t-foreach="this.getGanttOccupiedBlocks(rowKey, rowLayout, rowOcc)" t-as="occ" t-key="occ.key">
             <div class="pos-gantt-occupied" t-att-style="occ.style"
                  t-att-data-tooltip="occ.tooltip" t-att-aria-label="occ.tooltip" role="note"/>
         </t>
-        <t t-set="sel" t-value="this.ganttSelectionInfo"/>
-        <div t-if="sel and sel.rowKey === rowKey" class="pos-gantt-selection" t-att-style="sel.style">
-            <span class="text-truncate" t-out="sel.label"/>
+        <div t-if="rowSel and rowSel.rowKey === rowKey" class="pos-gantt-selection" t-att-style="rowSel.style">
+            <span class="text-truncate" t-out="rowSel.label"/>
         </div>
         <t t-foreach="rowBookings || []" t-as="b" t-key="b.id">
             <div class="pos-gantt-pill"
                  t-att-class="[this.getBookingColorClass(b), this.isGanttDragged(b) ? 'o_bk_pill_dragging' : '', this.isGanttMovable(b) ? 'o_bk_pill_movable' : ''].join(' ')"
-                 t-att-style="this.getBookingStyle(b, lanes)"
+                 t-att-style="this.getBookingStyle(b, lanes, rowLayout)"
                  role="button" tabindex="0"
                  t-att-aria-label="b.customerDisplayName + ', ' + (b.party_size || 0) + ' guests, ' + b.startTimeStr + ' - ' + b.endTimeStr"
                  t-on-pointerdown.stop="(ev) => this.onGanttPillPointerDown(ev, b, rowTable)"
@@ -382,11 +408,18 @@
             <!-- ======================================================== -->
             <div t-if="this.state.viewMode === 'gantt'" class="pos-gantt-wrapper flex-grow-1 d-flex flex-column overflow-hidden">
                 <t t-set="layout" t-value="this.ganttLayout"/>
+                <!-- Computed once per draw and passed to every row: recomputing them per
+                     table row (each pass looping over all POS orders) made the screen lag,
+                     most of all right after the Orders tab had loaded past orders. -->
+                <t t-set="trackStyle" t-value="'min-width: ' + layout.minWidth + 'px;'"/>
+                <t t-set="ganttList" t-value="this.ganttBookings"/>
+                <t t-set="ganttOcc" t-value="this.ganttTodayOccupancy"/>
+                <t t-set="ganttSel" t-value="this.ganttSelectionInfo"/>
                 <div class="pos-gantt-scrollable flex-grow-1 overflow-auto" t-on-scroll="() => this.state.ganttPopover and this.closeBookingPopover()">
                     <!-- Header -->
                     <div class="pos-gantt-header-row">
                         <div class="pos-gantt-resource-header">Resources</div>
-                        <div class="pos-gantt-timeline-header" t-att-style="this.ganttTrackStyle">
+                        <div class="pos-gantt-timeline-header" t-att-style="trackStyle">
                             <div t-if="layout.cell === 'hour'" class="pos-gantt-date-label" t-out="this.currentFormattedDate"/>
                             <div t-else="" class="pos-gantt-date-label pos-gantt-group-row">
                                 <t t-foreach="this.ganttHeaderGroups" t-as="group" t-key="group.key">
@@ -414,27 +447,29 @@
                     </div>
 
                     <!-- Unassigned row -->
-                    <t t-set="unassignedRowBookings" t-value="this.unassignedBookings"/>
+                    <t t-set="unassignedRowBookings" t-value="this.getUnassignedBookings(ganttList)"/>
                     <t t-set="unassignedLanes" t-value="this.ganttRowLanes(unassignedRowBookings)"/>
                     <div class="pos-gantt-row" t-att-style="unassignedLanes.rowStyle">
                         <div class="pos-gantt-resource-cell">Unassigned</div>
-                        <div class="pos-gantt-timeline-track" t-att-style="this.ganttTrackStyle" data-row-key="0"
+                        <div class="pos-gantt-timeline-track" t-att-style="trackStyle" data-row-key="0"
                              t-on-pointerdown="(ev) => this.onGanttTrackPointerDown(ev, null)">
-                            <t t-call="hudson_pos_booking.GanttTrackLayers" rowKey="0" rowTable="null" rowBookings="unassignedRowBookings" lanes="unassignedLanes"/>
+                            <t t-call="hudson_pos_booking.GanttTrackLayers" rowKey="0" rowTable="null" rowBookings="unassignedRowBookings" lanes="unassignedLanes"
+                               rowLayout="layout" rowOcc="ganttOcc" rowSel="ganttSel"/>
                         </div>
                     </div>
 
                     <!-- Table rows -->
                     <t t-foreach="this.activeTables" t-as="tbl" t-key="tbl.id">
-                        <t t-set="tblRowBookings" t-value="this.getBookingsForTable(tbl.id)"/>
+                        <t t-set="tblRowBookings" t-value="this.getBookingsForTable(tbl.id, ganttList)"/>
                         <t t-set="tblLanes" t-value="this.ganttRowLanes(tblRowBookings)"/>
                         <div class="pos-gantt-row" t-att-style="tblLanes.rowStyle">
                             <div class="pos-gantt-resource-cell">
                                 Table <t t-out="tbl.table_number || tbl.name"/> &#129681;<t t-out="tbl.seats"/>
                             </div>
-                            <div class="pos-gantt-timeline-track" t-att-style="this.ganttTrackStyle" t-att-data-row-key="tbl.id"
+                            <div class="pos-gantt-timeline-track" t-att-style="trackStyle" t-att-data-row-key="tbl.id"
                                  t-on-pointerdown="(ev) => this.onGanttTrackPointerDown(ev, tbl)">
-                                <t t-call="hudson_pos_booking.GanttTrackLayers" rowKey="tbl.id" rowTable="tbl" rowBookings="tblRowBookings" lanes="tblLanes"/>
+                                <t t-call="hudson_pos_booking.GanttTrackLayers" rowKey="tbl.id" rowTable="tbl" rowBookings="tblRowBookings" lanes="tblLanes"
+                                   rowLayout="layout" rowOcc="ganttOcc" rowSel="ganttSel"/>
                             </div>
                         </div>
                     </t>
@@ -442,8 +477,8 @@
                     <!-- Total row: guests (covers) per visible hour (read only, no create / drag / resize) -->
                     <div class="pos-gantt-row pos-gantt-total-row" aria-label="Total bookings per hour">
                         <div class="pos-gantt-resource-cell">Total</div>
-                        <div class="pos-gantt-timeline-track pos-gantt-total-track" t-att-style="this.ganttTrackStyle">
-                            <t t-foreach="this.ganttTotals" t-as="bar" t-key="bar.key">
+                        <div class="pos-gantt-timeline-track pos-gantt-total-track" t-att-style="trackStyle">
+                            <t t-foreach="this.getGanttTotals(layout, ganttList)" t-as="bar" t-key="bar.key">
                                 <div class="pos-gantt-total-bar" t-att-style="bar.style" t-att-title="bar.title">
                                     <span class="pos-gantt-total-count" t-out="bar.guests"/>
                                 </div>

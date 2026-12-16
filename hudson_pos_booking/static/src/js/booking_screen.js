@@ -1,5 +1,8 @@
-import { Component, proxy, onMounted, onPatched, onWillUnmount, signal, t, useProps } from "@odoo/owl";
+import { Component, effect, proxy, onMounted, onPatched, onWillUnmount, signal, t, untrack, useProps } from "@odoo/owl";
 import { useDateTimePicker } from "@web/core/datetime/datetime_picker_hook";
+import { areDatesEqual } from "@web/core/l10n/dates";
+import { ensureArray } from "@web/core/utils/arrays";
+import { useLayoutEffect } from "@web/owl2/utils";
 import { registry } from "@web/core/registry";
 import { usePos } from "@point_of_sale/app/hooks/pos_hook";
 import { _t } from "@web/core/l10n/translation";
@@ -197,9 +200,12 @@ export class BookingGraph extends Component {
     chart = useChart(() => this.props.config);
 }
 
-// Start -> End of the booking dialog: Odoo's own date range picker (calendar with
-// week numbers, start / end times and Apply), like the "Create Booking" form of
-// Odoo's POS. The start is an input, the end is shown next to it ("3:00 pm").
+// Start -> End of the booking dialogs: works like Odoo's own date range field (the
+// "Create Booking" form of Odoo's POS). Both dates are inputs of Odoo's date range
+// picker (calendar with week numbers, start / end times and Apply). The date that is
+// not being edited is shown short ("15 Dec, 1:00 pm", or "3:00 pm" for an end on the
+// same day); clicking it turns it into the editable date and time, so the end date
+// can be changed as easily as the start.
 export class BookingDateRangeInput extends Component {
     static template = "hudson_pos_booking.BookingDateRangeInput";
     props = useProps({
@@ -207,43 +213,89 @@ export class BookingDateRangeInput extends Component {
         end: t.any(),
         onApply: t.function(),
     });
+    rootRef = signal.ref();
     startRef = signal.ref();
+    endRef = signal.ref();
 
     setup() {
-        const component = this;
-        this.picker = useDateTimePicker({
-            inputRefs: [this.startRef],
+        const getValue = () => [this.props.start || false, this.props.end || false];
+        const dateTimePicker = useDateTimePicker({
+            target: this.rootRef,
+            inputRefs: [this.startRef, this.endRef],
             get pickerProps() {
-                return {
-                    type: "datetime",
-                    range: true,
-                    value: [component.props.start, component.props.end],
-                };
+                return { value: getValue(), type: "datetime", range: true };
             },
-            onApply: (value) => {
-                const [start, end] = Array.isArray(value) ? value : [value, null];
-                this.props.onApply(start, end);
+            onClose: () => {
+                this.ui.activeInput = "";
+            },
+            onApply: () => {
+                // The picker's own state holds the range as picked (both dates and times).
+                const [start, end] = ensureArray(this.state.value);
+                if (!start) {
+                    return;
+                }
+                if (areDatesEqual(start, this.props.start) && areDatesEqual(end || false, this.props.end || false)) {
+                    return;
+                }
+                this.props.onApply(start, end || false);
             },
         });
+        // Subscribe to the picker state (value / focused date) like Odoo's field
+        this.state = proxy(dateTimePicker.state);
+        this.ui = proxy({ activeInput: "" });
+        this.openPicker = dateTimePicker.open;
+        this.isPickerOpen = dateTimePicker.isOpen;
+
+        // Clicking the short date swaps it for its input: focus it and open the picker on it.
+        useLayoutEffect(
+            () => {
+                [this.startRef, this.endRef].forEach((ref, index) => {
+                    const el = ref();
+                    if (el?.getAttribute("data-field") === this.ui.activeInput) {
+                        el.focus();
+                        if (this.openPickerOnNextPatch) {
+                            this.openPicker(index);
+                            this.openPickerOnNextPatch = false;
+                        }
+                    }
+                });
+            },
+            () => [untrack(this.startRef)?.tagName, untrack(this.endRef)?.tagName, this.ui.activeInput]
+        );
+
+        // Keep the picker on the dialog's values (e.g. after Apply, or a new booking).
+        useLayoutEffect(
+            () =>
+                effect(() => {
+                    this.state.value = getValue();
+                }),
+            () => []
+        );
     }
 
-    get endLabel() {
-        const { start, end } = this.props;
-        if (!end) {
+    get values() {
+        return ensureArray(this.state.value);
+    }
+
+    /** Short label of the start (0) or end (1): "15 Dec, 1:00 pm" / "3:00 pm". */
+    getLabel(index) {
+        const values = this.values;
+        const value = values[index];
+        if (!value) {
             return "";
         }
-        const time = end.toFormat("h:mm a").toLowerCase();
-        if (start && start.hasSame(end, "day")) {
-            return time; // "3:00 pm"
+        const time = value.toFormat("h:mm a").toLowerCase();
+        if (index === 1 && values[0] && values[0].hasSame(value, "day")) {
+            return time;
         }
-        if (start && start.hasSame(end, "year")) {
-            return `${end.toFormat("d MMM")}, ${time}`; // "18 Dec, 3:00 pm"
-        }
-        return `${end.toFormat("d MMM yyyy")}, ${time}`;
+        const now = luxon.DateTime.now();
+        return `${value.toFormat(value.hasSame(now, "year") ? "d MMM" : "d MMM yyyy")}, ${time}`;
     }
 
-    openEnd() {
-        this.picker.open(1);
+    onInputBlured() {
+        if (!this.isPickerOpen()) {
+            this.ui.activeInput = "";
+        }
     }
 }
 
@@ -796,14 +848,16 @@ export class BookingScreen extends Component {
     }
 
     /** Grey blocks for the closed hours of a gantt row (table id, or 0 for Unassigned). */
-    getGanttClosedBlocks(tableId) {
+    getGanttClosedBlocks(tableId, layout = null) {
         // Opening hours are per day: only drawn on the hour scale.
-        if (!this.ganttIsHourScale) return [];
+        if (!(layout ? layout.cell === "hour" : this.ganttIsHourScale)) return [];
         const availability = this.ganttAvailability;
         if (!availability) return [];
         const open = availability[String(tableId || 0)];
         if (!open) return [];
-        const layout = this.ganttLayout;
+        // The gantt passes the layout it computed once per draw (rebuilding it for
+        // every row made opening the Booking screen lag with many tables / orders).
+        layout = layout || this.ganttLayout;
         const blocks = [];
         let cursor = 0;
         for (const [from, to] of open) {
@@ -892,12 +946,14 @@ export class BookingScreen extends Component {
     }
 
     /** Brown blocks of the time a gantt row's table is occupied by a walk-in guest. */
-    getGanttOccupiedBlocks(tableId) {
+    getGanttOccupiedBlocks(tableId, layout = null, occupancy = null) {
         if (!tableId) return [];
         const { start, end } = this.ganttDayBounds;
-        const layout = this.ganttLayout;
+        // Layout and walk-in occupancy are computed once per draw by the gantt and
+        // passed in: recomputing them per row looped over every POS order each time.
+        layout = layout || this.ganttLayout;
         const ids = new Set([tableId]);
-        return this.ganttTodayOccupancy
+        return (occupancy || this.ganttTodayOccupancy)
             .filter((occ) => occ.startTimestamp < end && occ.endTimestamp > start && occ.tableIds.some((id) => ids.has(id)))
             .map((occ) => {
                 const span = this._ganttSpan(occ);
@@ -1029,9 +1085,14 @@ export class BookingScreen extends Component {
      * its height proportional to that number (read only).
      */
     get ganttTotals() {
-        const layout = this.ganttLayout;
+        return this.getGanttTotals();
+    }
+
+    /** Totals row; the gantt passes the layout / bookings it already computed for this draw. */
+    getGanttTotals(layout = null, bookings = null) {
+        layout = layout || this.ganttLayout;
         const { start } = this.ganttDayBounds;
-        const spans = this.ganttBookings
+        const spans = (bookings || this.ganttBookings)
             .filter((b) => GANTT_TOTAL_STATES.includes(b.state))
             .map((b) => ({ ...this._ganttSpan(b), guests: Number(b.party_size) || 0 }))
             .filter((sp) => sp.to > sp.from);
@@ -1099,10 +1160,10 @@ export class BookingScreen extends Component {
         return ["confirmed", "checked_in"];
     }
 
-    getBookingStyle(booking, lanes = null) {
+    getBookingStyle(booking, lanes = null, layout = null) {
         if (!booking.startTimestamp) return "display: none;";
         const span = this._ganttSpan(booking);
-        let style = this._ganttSpanStyle(span.from, span.to, this.ganttLayout);
+        let style = this._ganttSpanStyle(span.from, span.to, layout || this.ganttLayout);
         if (lanes && lanes.count > 1) {
             style += ` top: ${6 + (lanes.laneOf[booking.id] || 0) * 38}px;`;
         }
@@ -2301,9 +2362,10 @@ export class BookingScreen extends Component {
         }
     }
 
-    getBookingsForTable(tableId) {
+    getBookingsForTable(tableId, bookings = null) {
         const tid = parseInt(tableId);
-        return this.ganttBookings.filter(b => {
+        // `bookings`: the gantt's bookings computed once per draw (else recomputed per row)
+        return (bookings || this.ganttBookings).filter(b => {
             if (b.tableRecords && b.tableRecords.length) {
                 if (b.tableRecords.some(t => t && (t.id === tid || t.id === tableId))) {
                     return true;
@@ -2330,7 +2392,11 @@ export class BookingScreen extends Component {
     }
 
     get unassignedBookings() {
-        return this.ganttBookings.filter(b => {
+        return this.getUnassignedBookings();
+    }
+
+    getUnassignedBookings(bookings = null) {
+        return (bookings || this.ganttBookings).filter(b => {
             const hasRecs = b.tableRecords && b.tableRecords.length > 0;
             const hasRaw = b.table_ids && (Array.isArray(b.table_ids) ? b.table_ids.length > 0 : (b.table_ids instanceof Set ? b.table_ids.size > 0 : Boolean(b.table_ids)));
             return !hasRecs && !hasRaw;
