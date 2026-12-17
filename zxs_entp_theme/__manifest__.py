@@ -36,7 +36,7 @@ Requirements
     'maintainer': 'Rizwan Chaudhary',
     'support': 'info@zarixsol.com',
 
-    'version': '20.0.1.2.0',
+    'version': '20.0.1.3.0',
     'license': 'LGPL-3',
     'category': 'Productivity',
 

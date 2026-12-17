@@ -10,6 +10,10 @@ BRAND_PALETTES = {
         'zxs_entp_theme.asset_palette_lagoon_teal',
         'zxs_entp_theme.asset_palette_lagoon_teal_dark',
     ),
+    'hudson_navy': (
+        'zxs_entp_theme.asset_palette_hudson_navy',
+        'zxs_entp_theme.asset_palette_hudson_navy_dark',
+    ),
 }
 
 
@@ -17,7 +21,8 @@ class ResConfigSettings(models.TransientModel):
     _inherit = 'res.config.settings'
 
     zxs_brand_palette = fields.Selection(
-        [('indigo', "Indigo (default)"), ('lagoon_teal', "Lagoon Teal (Resort)")],
+        [('indigo', "Indigo (default)"), ('lagoon_teal', "Lagoon Teal (Resort)"),
+         ('hudson_navy', "Hudson Navy (Resort)")],
         string="Brand Palette",
         help="Colour of the top bar, buttons, links and active states in every app, "
              "for all users of this database, in light and dark mode.",
